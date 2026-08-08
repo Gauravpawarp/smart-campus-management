@@ -46,6 +46,33 @@ async function seedDefaultUser() {
 seedDefaultUser();
 
 export class AuthService {
+  private static readonly defaultDepartments = ['Computer Science', 'AI & DS'];
+
+  private static normalizeDepartmentList(departments: Array<string | null | undefined>) {
+    return Array.from(
+      new Set(
+        departments
+          .map((department) => department?.trim())
+          .filter((department): department is string => Boolean(department))
+      )
+    ).sort((left, right) => left.localeCompare(right));
+  }
+
+  static async getDepartments() {
+    try {
+      const result = await db.select({ department: users.department }).from(users);
+      return this.normalizeDepartmentList([
+        ...this.defaultDepartments,
+        ...result.map((row) => row.department),
+      ]);
+    } catch {
+      return this.normalizeDepartmentList([
+        ...this.defaultDepartments,
+        ...Array.from(inMemoryUsers.values()).map((user) => user.department),
+      ]);
+    }
+  }
+
   /**
    * Register a new user (Student, Faculty, or Admin)
    */

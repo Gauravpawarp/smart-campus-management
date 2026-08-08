@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { GraduationCap, LogOut, ShieldCheck, Sparkles, Clock } from 'lucide-react';
+import { LogOut, ShieldCheck, Sparkles, Clock } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
   const { user, logout } = useAuth();
@@ -37,17 +37,24 @@ export const Navbar: React.FC = () => {
         <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
           <div
             style={{
-              width: '42px',
-              height: '42px',
-              borderRadius: '12px',
-              background: 'linear-gradient(135deg, #6366f1 0%, #06b6d4 100%)',
+              width: '48px',
+              height: '48px',
+              borderRadius: '14px',
+              background: '#ffffff',
+              padding: '4px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              boxShadow: '0 0 20px rgba(99, 102, 241, 0.4)',
+              boxShadow: '0 0 20px rgba(99, 102, 241, 0.25)',
+              overflow: 'hidden',
+              border: '1px solid rgba(255, 255, 255, 0.18)',
             }}
           >
-            <GraduationCap size={24} color="#ffffff" />
+            <img
+              src="/svcet%20rajuri.png"
+              alt="SVCET Rajuri"
+              style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+            />
           </div>
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

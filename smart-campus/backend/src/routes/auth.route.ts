@@ -4,6 +4,7 @@ import { authMiddleware } from '../middleware/authMiddleware.js';
 
 export const authRoute = new Hono();
 
+authRoute.get('/departments', AuthController.departments);
 authRoute.post('/register', AuthController.register);
 authRoute.post('/login', AuthController.login);
 authRoute.post('/refresh', AuthController.refresh);

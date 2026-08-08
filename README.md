@@ -59,12 +59,21 @@ Smart Campus Management/
   2. **JWT Issuance**: Upon authentication (`/api/auth/login`), the server generates signed JWT Access Tokens and Refresh Tokens.
   3. **Middleware Enforcement**: The `authMiddleware()` inspects incoming Bearer headers, decodes claims, and validates user roles (`admin`, `faculty`, `student`).
   4. **Frontend Token Refresh**: The frontend Axios interceptor detects `401 Unauthorized` responses and automatically attempts token renewal via `/api/auth/refresh`.
+- **Department Flow**: Registration supports predefined departments plus an `Other` option. New department values are saved with the user and reused in the dropdown through `/api/auth/departments`.
 - **Database Schema**: `users` (`id`, `email`, `passwordHash`, `fullName`, `role`, `department`, `studentId`, `employeeId`).
 - **API Endpoints**:
   - `POST /api/auth/register` - User registration
   - `POST /api/auth/login` - User login
   - `POST /api/auth/refresh` - Refresh access token
   - `GET /api/auth/me` - Fetch authenticated user profile
+  - `GET /api/auth/departments` - Fetch the available department list
+
+### 🩺 API Status & Health
+
+- `GET /` - Minimal API status response
+- `GET /api` - Minimal API status response
+- `GET /health` - Minimal API status response
+- `GET /api/health` - Dedicated health route response
 
 ---
 
@@ -184,16 +193,30 @@ Smart Campus Management/
 
 ### 2. Environment Setup
 
-Create `.env` inside `smart-campus/backend/`:
+Create `.env` inside `smart-campus/backend/` from the provided template:
 
 ```env
 PORT=3000
-DATABASE_URL=postgres://postgres:postgres@localhost:5432/smart_campus
+DATABASE_URL=postgres://postgres:admin1234@localhost:5432/svcet_db
 JWT_SECRET=super_secret_jwt_key
 RAZORPAY_KEY_ID=your_razorpay_key_id
 RAZORPAY_KEY_SECRET=your_razorpay_key_secret
 OPENAI_API_KEY=your_openai_api_key
 ```
+
+Or copy `smart-campus/backend/.env.example` and update the values.
+
+### 3. Start PostgreSQL locally
+
+Install and start PostgreSQL on your machine, then create the database and enable the `pgvector` extension.
+
+```sql
+CREATE DATABASE svcet_db;
+\c svcet_db
+CREATE EXTENSION IF NOT EXISTS vector;
+```
+
+If you are on Windows, you can run those commands from `psql` after installing PostgreSQL and `pgvector`.
 
 Create `.env` inside `smart-campus/frontend/`:
 
@@ -201,13 +224,13 @@ Create `.env` inside `smart-campus/frontend/`:
 VITE_API_URL=http://localhost:3000/api
 ```
 
-### 3. Run Development Commands
+### 4. Run Development Commands
 
 ```Shell
 # Install backend dependencies & push database schema
 cd smart-campus/backend
 npm install
-npm run db:push
+npm run db:migrate
 
 # Install frontend dependencies
 cd ../frontend
@@ -222,7 +245,7 @@ cd ../frontend
 npm run dev
 ```
 
-### 4. Running Backend Tests
+### 5. Running Backend Tests
 
 ```bash
 cd smart-campus/backend

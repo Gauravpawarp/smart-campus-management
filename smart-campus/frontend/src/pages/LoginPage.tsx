@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { GraduationCap, LogIn, UserPlus, Sparkles, Shield, UserCheck, ArrowRight } from 'lucide-react';
+import { apiClient } from '../api/client';
+import { LogIn, UserPlus, Sparkles, Shield, UserCheck, ArrowRight, Eye, EyeOff } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const { login, register } = useAuth();
@@ -9,13 +10,41 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState<string>('admin123');
   const [fullName, setFullName] = useState<string>('');
   const [role, setRole] = useState<'admin' | 'faculty' | 'student'>('admin');
+  const [departmentOptions, setDepartmentOptions] = useState<string[]>(['Computer Science', 'AI & DS']);
   const [department, setDepartment] = useState<string>('Computer Science');
+  const [departmentMode, setDepartmentMode] = useState<'select' | 'other'>('select');
+  const [customDepartment, setCustomDepartment] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
+  const [showPassword, setShowPassword] = useState<boolean>(false);
+
+  useEffect(() => {
+    const loadDepartments = async () => {
+      try {
+        const response = await apiClient.get('/auth/departments');
+        const departments = Array.isArray(response.data.departments) ? response.data.departments : [];
+        setDepartmentOptions((current) => {
+          const merged = new Set([...current, ...departments]);
+          return Array.from(merged).sort((left, right) => left.localeCompare(right));
+        });
+      } catch {
+        // Keep the built-in defaults if the endpoint is unavailable.
+      }
+    };
+
+    loadDepartments();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    const selectedDepartment = departmentMode === 'other' ? customDepartment.trim() : department;
+    if (isRegister && !selectedDepartment) {
+      setError('Please select a department or add a new one.');
+      return;
+    }
+
     setLoading(true);
 
     try {
@@ -25,10 +54,14 @@ export const LoginPage: React.FC = () => {
           password,
           fullName,
           role,
-          department,
+          department: selectedDepartment,
           studentId: role === 'student' ? `STU-${Date.now().toString().slice(-4)}` : undefined,
           employeeId: role !== 'student' ? `EMP-${Date.now().toString().slice(-4)}` : undefined,
         });
+
+        if (selectedDepartment && !departmentOptions.includes(selectedDepartment)) {
+          setDepartmentOptions((current) => Array.from(new Set([...current, selectedDepartment])).sort((left, right) => left.localeCompare(right)));
+        }
       } else {
         await login(email, password);
       }
@@ -72,14 +105,23 @@ export const LoginPage: React.FC = () => {
           <div
             style={{
               display: 'inline-flex',
-              padding: '14px',
-              borderRadius: '16px',
-              background: 'linear-gradient(135deg, #6366f1, #06b6d4)',
-              boxShadow: '0 0 25px rgba(99, 102, 241, 0.4)',
+              width: '104px',
+              height: '104px',
+              borderRadius: '20px',
+              background: '#ffffff',
+              boxShadow: '0 0 25px rgba(99, 102, 241, 0.25)',
               marginBottom: '16px',
+              padding: '10px',
+              overflow: 'hidden',
+              alignItems: 'center',
+              justifyContent: 'center',
             }}
           >
-            <GraduationCap size={32} color="#ffffff" />
+            <img
+              src="/svcet%20rajuri.png"
+              alt="SVCET Rajuri"
+              style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+            />
           </div>
           <h2 style={{ fontSize: '26px', fontWeight: '800', color: '#ffffff' }} className="gradient-text">
             {isRegister ? 'Create Campus Account' : 'Portal Access'}
@@ -130,14 +172,38 @@ export const LoginPage: React.FC = () => {
             <label style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '8px' }}>
               Password
             </label>
-            <input
-              type="password"
-              className="input-field"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-            />
+            <div style={{ position: 'relative' }}>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                className="input-field"
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                style={{ paddingRight: '44px' }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                style={{
+                  position: 'absolute',
+                  right: '12px',
+                  top: '50%',
+                  transform: 'translateY(-50%)',
+                  background: 'transparent',
+                  border: 'none',
+                  color: 'var(--text-secondary)',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  padding: '4px',
+                }}
+              >
+                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
           </div>
 
           {isRegister && (
@@ -165,13 +231,41 @@ export const LoginPage: React.FC = () => {
                 <label style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '8px' }}>
                   Department
                 </label>
-                <input
-                  type="text"
-                  className="input-field"
-                  placeholder="e.g. Computer Science"
-                  value={department}
-                  onChange={(e) => setDepartment(e.target.value)}
-                />
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <select
+                    className="input-field"
+                    value={departmentMode === 'other' ? '__other__' : department}
+                    onChange={(e) => {
+                      const nextValue = e.target.value;
+                      if (nextValue === '__other__') {
+                        setDepartmentMode('other');
+                        setDepartment('');
+                        return;
+                      }
+
+                      setDepartmentMode('select');
+                      setDepartment(nextValue);
+                      setCustomDepartment('');
+                    }}
+                  >
+                    {departmentOptions.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                    <option value="__other__">Other - add new department</option>
+                  </select>
+
+                  {departmentMode === 'other' && (
+                    <input
+                      type="text"
+                      className="input-field"
+                      placeholder="Type a new department name"
+                      value={customDepartment}
+                      onChange={(e) => setCustomDepartment(e.target.value)}
+                    />
+                  )}
+                </div>
               </div>
             </>
           )}

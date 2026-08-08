@@ -3,6 +3,11 @@ import { AuthService } from '../services/auth.service.js';
 import { registerSchema, loginSchema, refreshTokenSchema } from '../lib/validators.js';
 
 export class AuthController {
+  static async departments(c: Context) {
+    const departments = await AuthService.getDepartments();
+    return c.json({ departments }, 200);
+  }
+
   static async register(c: Context) {
     try {
       const body = await c.req.json();
