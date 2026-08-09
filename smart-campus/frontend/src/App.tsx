@@ -3,6 +3,8 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { Navbar } from './components/Navbar';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import LandingPage from './pages/LandingPage';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
 
 const MainContent: React.FC = () => {
   const { user, loading } = useAuth();
@@ -26,7 +28,13 @@ const MainContent: React.FC = () => {
 export function App() {
   return (
     <AuthProvider>
-      <MainContent />
+      <BrowserRouter>
+        <Routes>
+          <Route path="/" element={<LandingPage />} />
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/app" element={<MainContent />} />
+        </Routes>
+      </BrowserRouter>
     </AuthProvider>
   );
 }
