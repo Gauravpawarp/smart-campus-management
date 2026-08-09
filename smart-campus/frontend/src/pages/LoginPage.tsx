@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { apiClient } from '../api/client';
 import { LogIn, UserPlus, Sparkles, Shield, UserCheck, ArrowRight, Eye, EyeOff } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
+  const navigate = useNavigate();
   const { login, register } = useAuth();
   const [isRegister, setIsRegister] = useState<boolean>(false);
   const [email, setEmail] = useState<string>('admin@smartcampus.edu');
@@ -64,6 +66,8 @@ export const LoginPage: React.FC = () => {
         if (res?.requiresApproval) {
           setInfoMessage('🎉 Registration submitted! Your account is pending Admin approval. An administrator must approve your login before you can sign in.');
           setIsRegister(false);
+        } else {
+          navigate('/app');
         }
 
         if (selectedDepartment && !departmentOptions.includes(selectedDepartment)) {
@@ -71,6 +75,7 @@ export const LoginPage: React.FC = () => {
         }
       } else {
         await login(email, password);
+        navigate('/app');
       }
     } catch (err: any) {
       setError(err.response?.data?.error || err.message || 'Authentication failed');
