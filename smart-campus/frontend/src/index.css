@@ -28,6 +28,37 @@
   --font-heading: 'Plus Jakarta Sans', sans-serif;
 }
 
+/* Navbar / Header */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  background: linear-gradient(180deg, rgba(9,11,20,0.72), rgba(9,11,20,0.6));
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+.site-header .inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 12px 28px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.brand-bubble {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: linear-gradient(135deg,#ffffff,#f8fafc);
+  padding: 4px;
+  display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,0.06);
+}
+.nav-clock {
+  display:flex;align-items:center;gap:10px;font-size:12px;color:var(--text-secondary);background:rgba(255,255,255,0.02);padding:6px 12px;border-radius:18px;border:1px solid var(--border);
+}
+.user-bar { display:flex;align-items:center;gap:16px;padding-left:16px;border-left:1px solid var(--border); }
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -73,8 +104,8 @@ h1, h2, h3, h4, h5, h6 {
 /* Glassmorphism Cards */
 .glass-panel {
   background: var(--bg-card);
-  backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   box-shadow: 0 16px 32px -8px rgba(0, 0, 0, 0.4), 0 4px 12px rgba(0, 0, 0, 0.2);
