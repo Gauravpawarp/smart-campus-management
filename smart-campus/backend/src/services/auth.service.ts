@@ -7,6 +7,14 @@ import { RegisterInput, LoginInput } from '../lib/validators.js';
 
 // In-memory fallback store for offline/demo development when DB connection is not available
 const inMemoryUsers: Map<string, User> = new Map();
+let seedPromise: Promise<void> | null = null;
+
+async function ensureSeededUsers() {
+  if (!seedPromise) {
+    seedPromise = seedDefaultUser();
+  }
+  await seedPromise;
+}
 
 // Default admin seed for instant testing
 async function seedDefaultUser() {
@@ -77,8 +85,6 @@ async function seedDefaultUser() {
   }
 }
 
-seedDefaultUser();
-
 export class AuthService {
   private static readonly defaultDepartments = ['Computer Science', 'AI & DS'];
 
@@ -93,6 +99,7 @@ export class AuthService {
   }
 
   static async getDepartments() {
+    await ensureSeededUsers();
     try {
       const result = await db.select({ department: users.department }).from(users);
       return this.normalizeDepartmentList([
@@ -111,6 +118,7 @@ export class AuthService {
    * Register a new user (Student, Faculty, or Admin)
    */
   static async register(input: RegisterInput) {
+    await ensureSeededUsers();
     const emailLower = input.email.toLowerCase();
 
     // Check if user exists in DB or memory fallback
@@ -188,6 +196,7 @@ export class AuthService {
    * Login user with credentials
    */
   static async login(input: LoginInput) {
+    await ensureSeededUsers();
     const emailLower = input.email.toLowerCase();
 
     let user: User | undefined;
@@ -238,6 +247,7 @@ export class AuthService {
    * Fetch all users pending admin approval
    */
   static async getPendingUsers() {
+    await ensureSeededUsers();
     try {
       const dbPending = await db.select().from(users).where(eq(users.isApproved, false));
       const memPending = Array.from(inMemoryUsers.values()).filter((u) => u.isApproved === false);
@@ -257,6 +267,7 @@ export class AuthService {
    * Approve or reject pending user registration
    */
   static async approveUser(userId: string, action: 'approve' | 'reject') {
+    await ensureSeededUsers();
     try {
       if (action === 'approve') {
         await db.update(users).set({ isApproved: true, updatedAt: new Date() }).where(eq(users.id, userId));
@@ -304,6 +315,7 @@ export class AuthService {
    * Fetch current authenticated user by ID
    */
   static async getUserById(userId: string) {
+    await ensureSeededUsers();
     let user: User | undefined;
     try {
       const result = await db.select().from(users).where(eq(users.id, userId)).limit(1);
