@@ -1,9 +1,9 @@
 import { pgTable, uuid, varchar, text, integer, boolean, timestamp, date, decimal, customType, pgEnum } from 'drizzle-orm/pg-core';
 
-// Custom pgvector column type for pgvector extension
+// Custom vector column type compatible with standard PostgreSQL and pgvector
 export const vector = customType<{ data: number[] }>({
   dataType() {
-    return 'vector(1536)'; // Standard vector dimension for OpenAI / RAG embeddings
+    return 'text'; // Text representation for standard Postgres compatibility
   },
   toDriver(value: number[]) {
     return JSON.stringify(value);
@@ -14,7 +14,7 @@ export const vector = customType<{ data: number[] }>({
 });
 
 // Enums
-export const roleEnum = pgEnum('user_role', ['admin', 'faculty', 'student']);
+export const roleEnum = pgEnum('user_role', ['admin', 'hod', 'teacher', 'faculty', 'student', 'staff']);
 export const attendanceStatusEnum = pgEnum('attendance_status', ['present', 'absent', 'late', 'excused']);
 export const feeStatusEnum = pgEnum('fee_status', ['pending', 'paid', 'overdue']);
 export const bookStatusEnum = pgEnum('book_status', ['available', 'issued', 'reserved']);
@@ -29,6 +29,7 @@ export const users = pgTable('users', {
   department: varchar('department', { length: 100 }),
   studentId: varchar('student_id', { length: 50 }),   // Roll number / Student Reg No
   employeeId: varchar('employee_id', { length: 50 }), // Staff / Faculty ID
+  isApproved: boolean('is_approved').default(false).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

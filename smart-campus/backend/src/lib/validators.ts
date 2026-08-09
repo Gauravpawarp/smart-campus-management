@@ -5,10 +5,22 @@ export const registerSchema = z.object({
   email: z.string().email('Invalid email address format'),
   password: z.string().min(6, 'Password must be at least 6 characters long'),
   fullName: z.string().min(2, 'Full name must be at least 2 characters long'),
-  role: z.enum(['admin', 'faculty', 'student']).default('student'),
+  role: z.enum(['admin', 'hod', 'teacher', 'faculty', 'student', 'staff']).default('student'),
   department: z.string().optional(),
   studentId: z.string().optional(),
   employeeId: z.string().optional(),
+});
+
+export const bulkImportStudentsSchema = z.object({
+  students: z.array(
+    z.object({
+      fullName: z.string().min(2),
+      email: z.string().email(),
+      department: z.string().optional(),
+      studentId: z.string().optional(),
+      password: z.string().optional(),
+    })
+  ).min(1, 'At least one student record is required for bulk import'),
 });
 
 export const loginSchema = z.object({

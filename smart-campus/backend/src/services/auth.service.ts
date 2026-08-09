@@ -21,6 +21,7 @@ async function seedDefaultUser() {
       department: 'IT & Administration',
       studentId: null,
       employeeId: 'EMP-001',
+      isApproved: true,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
@@ -36,10 +37,43 @@ async function seedDefaultUser() {
       department: 'Computer Science',
       studentId: 'STU-2026-001',
       employeeId: null,
+      isApproved: true,
       createdAt: new Date(),
       updatedAt: new Date(),
     };
     inMemoryUsers.set(demoStudent.email.toLowerCase(), demoStudent);
+
+    const hodPassHash = await hashPassword('hod123');
+    const demoHod: User = {
+      id: '00000000-0000-0000-0000-000000000003',
+      email: 'hod@smartcampus.edu',
+      passwordHash: hodPassHash,
+      fullName: 'Dr. Grace Hopper',
+      role: 'hod',
+      department: 'Computer Science',
+      studentId: null,
+      employeeId: 'EMP-HOD-01',
+      isApproved: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    inMemoryUsers.set(demoHod.email.toLowerCase(), demoHod);
+
+    const teacherPassHash = await hashPassword('teacher123');
+    const demoTeacher: User = {
+      id: '00000000-0000-0000-0000-000000000004',
+      email: 'teacher@smartcampus.edu',
+      passwordHash: teacherPassHash,
+      fullName: 'Prof. Ada Lovelace',
+      role: 'teacher',
+      department: 'Computer Science',
+      studentId: null,
+      employeeId: 'EMP-TCH-01',
+      isApproved: true,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    inMemoryUsers.set(demoTeacher.email.toLowerCase(), demoTeacher);
   }
 }
 
@@ -93,6 +127,8 @@ export class AuthService {
     }
 
     const passwordHash = await hashPassword(input.password);
+    // Admins are auto-approved; students and faculty require admin approval
+    const isApproved = input.role === 'admin';
 
     let newUser: User;
 
@@ -107,6 +143,7 @@ export class AuthService {
           department: input.department || null,
           studentId: input.studentId || null,
           employeeId: input.employeeId || null,
+          isApproved,
         })
         .returning();
       newUser = inserted[0];
@@ -121,6 +158,7 @@ export class AuthService {
         department: input.department || null,
         studentId: input.studentId || null,
         employeeId: input.employeeId || null,
+        isApproved,
         createdAt: new Date(),
         updatedAt: new Date(),
       };
@@ -142,6 +180,7 @@ export class AuthService {
       user: userWithoutPassword,
       accessToken,
       refreshToken,
+      requiresApproval: !newUser.isApproved,
     };
   }
 
@@ -172,6 +211,11 @@ export class AuthService {
       throw new Error('Invalid email or password');
     }
 
+    // Guard: Account approval check
+    if (user.isApproved === false) {
+      throw new Error('Your registration request is pending Admin approval. Please contact administrator.');
+    }
+
     const tokenPayload: TokenPayload = {
       userId: user.id,
       email: user.email,
@@ -188,6 +232,54 @@ export class AuthService {
       accessToken,
       refreshToken,
     };
+  }
+
+  /**
+   * Fetch all users pending admin approval
+   */
+  static async getPendingUsers() {
+    try {
+      const dbPending = await db.select().from(users).where(eq(users.isApproved, false));
+      const memPending = Array.from(inMemoryUsers.values()).filter((u) => u.isApproved === false);
+      const combined = [...dbPending, ...memPending];
+      // De-duplicate by ID
+      const uniqueMap = new Map();
+      combined.forEach((u) => uniqueMap.set(u.id, u));
+      return Array.from(uniqueMap.values()).map(({ passwordHash, ...rest }) => rest);
+    } catch {
+      return Array.from(inMemoryUsers.values())
+        .filter((u) => u.isApproved === false)
+        .map(({ passwordHash, ...rest }) => rest);
+    }
+  }
+
+  /**
+   * Approve or reject pending user registration
+   */
+  static async approveUser(userId: string, action: 'approve' | 'reject') {
+    try {
+      if (action === 'approve') {
+        await db.update(users).set({ isApproved: true, updatedAt: new Date() }).where(eq(users.id, userId));
+      } else {
+        await db.delete(users).where(eq(users.id, userId));
+      }
+    } catch {
+      // Memory fallback update
+    }
+
+    // Always sync memory map
+    for (const [email, u] of inMemoryUsers.entries()) {
+      if (u.id === userId) {
+        if (action === 'approve') {
+          u.isApproved = true;
+          u.updatedAt = new Date();
+        } else {
+          inMemoryUsers.delete(email);
+        }
+      }
+    }
+
+    return { success: true, userId, action };
   }
 
   /**
@@ -230,5 +322,125 @@ export class AuthService {
 
     const { passwordHash: _, ...userWithoutPassword } = user;
     return userWithoutPassword;
+  }
+
+  /**
+   * Create a user (Teacher, Staff, Student) by Admin or HOD
+   * HOD creations auto-default department to HOD's department
+   */
+  static async createUserByAdminOrHod(
+    input: RegisterInput,
+    creatorPayload: TokenPayload
+  ) {
+    const emailLower = input.email.toLowerCase();
+
+    // Auto-default department to HOD's department if created by an HOD
+    let finalDepartment = input.department;
+    if (creatorPayload.role === 'hod' || !finalDepartment) {
+      finalDepartment = creatorPayload.department || input.department || 'Computer Science';
+    }
+
+    const passwordHash = await hashPassword(input.password);
+    // Accounts created directly by Admin or HOD are auto-approved
+    const isApproved = true;
+
+    let newUser: User;
+    try {
+      const inserted = await db
+        .insert(users)
+        .values({
+          email: emailLower,
+          passwordHash,
+          fullName: input.fullName,
+          role: input.role || 'teacher',
+          department: finalDepartment || null,
+          studentId: input.studentId || null,
+          employeeId: input.employeeId || `EMP-${Date.now().toString().slice(-4)}`,
+          isApproved,
+        })
+        .returning();
+      newUser = inserted[0];
+    } catch {
+      newUser = {
+        id: crypto.randomUUID(),
+        email: emailLower,
+        passwordHash,
+        fullName: input.fullName,
+        role: input.role || 'teacher',
+        department: finalDepartment || null,
+        studentId: input.studentId || null,
+        employeeId: input.employeeId || `EMP-${Date.now().toString().slice(-4)}`,
+        isApproved,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      inMemoryUsers.set(emailLower, newUser);
+    }
+
+    const { passwordHash: _, ...userWithoutPassword } = newUser;
+    return userWithoutPassword;
+  }
+
+  /**
+   * Bulk import students via CSV/Excel parsed records by Admin or HOD
+   */
+  static async importStudentsBulk(
+    studentsList: Array<{ fullName: string; email: string; department?: string; studentId?: string; password?: string }>,
+    creatorPayload: TokenPayload
+  ) {
+    const importedStudents: Array<any> = [];
+
+    for (const studentData of studentsList) {
+      const emailLower = studentData.email.toLowerCase();
+      let department = studentData.department;
+      if (creatorPayload.role === 'hod' || !department) {
+        department = creatorPayload.department || department || 'Computer Science';
+      }
+
+      const defaultPass = studentData.password || 'Student@123';
+      const passwordHash = await hashPassword(defaultPass);
+      const studentId = studentData.studentId || `STU-${Date.now().toString().slice(-4)}-${Math.floor(Math.random() * 1000)}`;
+
+      let newUser: User;
+      try {
+        const inserted = await db
+          .insert(users)
+          .values({
+            email: emailLower,
+            passwordHash,
+            fullName: studentData.fullName,
+            role: 'student',
+            department: department || null,
+            studentId,
+            employeeId: null,
+            isApproved: true,
+          })
+          .returning();
+        newUser = inserted[0];
+      } catch {
+        newUser = {
+          id: crypto.randomUUID(),
+          email: emailLower,
+          passwordHash,
+          fullName: studentData.fullName,
+          role: 'student',
+          department: department || null,
+          studentId,
+          employeeId: null,
+          isApproved: true,
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        };
+        inMemoryUsers.set(emailLower, newUser);
+      }
+
+      const { passwordHash: _, ...u } = newUser;
+      importedStudents.push(u);
+    }
+
+    return {
+      importedCount: importedStudents.length,
+      students: importedStudents,
+    };
   }
 }

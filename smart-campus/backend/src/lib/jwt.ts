@@ -6,7 +6,8 @@ const REFRESH_SECRET = process.env.REFRESH_TOKEN_SECRET || 'smart-campus-refresh
 export interface TokenPayload {
   userId: string;
   email: string;
-  role: 'admin' | 'faculty' | 'student';
+  role: 'admin' | 'hod' | 'teacher' | 'faculty' | 'student' | 'staff';
+  department?: string | null;
 }
 
 export function generateAccessToken(payload: TokenPayload): string {

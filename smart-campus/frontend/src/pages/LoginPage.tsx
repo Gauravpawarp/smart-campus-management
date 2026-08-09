@@ -9,12 +9,13 @@ export const LoginPage: React.FC = () => {
   const [email, setEmail] = useState<string>('admin@smartcampus.edu');
   const [password, setPassword] = useState<string>('admin123');
   const [fullName, setFullName] = useState<string>('');
-  const [role, setRole] = useState<'admin' | 'faculty' | 'student'>('admin');
+  const [role, setRole] = useState<'admin' | 'hod' | 'teacher' | 'student' | 'staff'>('admin');
   const [departmentOptions, setDepartmentOptions] = useState<string[]>(['Computer Science', 'AI & DS']);
   const [department, setDepartment] = useState<string>('Computer Science');
   const [departmentMode, setDepartmentMode] = useState<'select' | 'other'>('select');
   const [customDepartment, setCustomDepartment] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [showPassword, setShowPassword] = useState<boolean>(false);
 
@@ -38,6 +39,7 @@ export const LoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
 
     const selectedDepartment = departmentMode === 'other' ? customDepartment.trim() : department;
     if (isRegister && !selectedDepartment) {
@@ -49,7 +51,7 @@ export const LoginPage: React.FC = () => {
 
     try {
       if (isRegister) {
-        await register({
+        const res: any = await register({
           email,
           password,
           fullName,
@@ -58,6 +60,11 @@ export const LoginPage: React.FC = () => {
           studentId: role === 'student' ? `STU-${Date.now().toString().slice(-4)}` : undefined,
           employeeId: role !== 'student' ? `EMP-${Date.now().toString().slice(-4)}` : undefined,
         });
+
+        if (res?.requiresApproval) {
+          setInfoMessage('🎉 Registration submitted! Your account is pending Admin approval. An administrator must approve your login before you can sign in.');
+          setIsRegister(false);
+        }
 
         if (selectedDepartment && !departmentOptions.includes(selectedDepartment)) {
           setDepartmentOptions((current) => Array.from(new Set([...current, selectedDepartment])).sort((left, right) => left.localeCompare(right)));
@@ -72,13 +79,22 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const setPresetCredentials = (presetRole: 'admin' | 'student' | 'faculty') => {
+  const setPresetCredentials = (presetRole: 'admin' | 'student' | 'hod' | 'teacher') => {
     setIsRegister(false);
-    setRole(presetRole);
     if (presetRole === 'admin') {
+      setRole('admin');
       setEmail('admin@smartcampus.edu');
       setPassword('admin123');
+    } else if (presetRole === 'hod') {
+      setRole('hod');
+      setEmail('hod@smartcampus.edu');
+      setPassword('hod123');
+    } else if (presetRole === 'teacher') {
+      setRole('teacher');
+      setEmail('teacher@smartcampus.edu');
+      setPassword('teacher123');
     } else if (presetRole === 'student') {
+      setRole('student');
       setEmail('student@smartcampus.edu');
       setPassword('student123');
     }
@@ -130,6 +146,12 @@ export const LoginPage: React.FC = () => {
             {isRegister ? 'Register your profile to access institutional resources' : 'Sign in with your campus role & credentials'}
           </p>
         </div>
+
+        {infoMessage && (
+          <div style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.4)', padding: '14px 18px', borderRadius: '12px', color: '#34d399', fontSize: '13px', marginBottom: '24px' }}>
+            {infoMessage}
+          </div>
+        )}
 
         {error && (
           <div style={{ background: 'rgba(244, 63, 94, 0.12)', border: '1px solid rgba(244, 63, 94, 0.3)', padding: '12px 16px', borderRadius: '10px', color: '#fb7185', fontSize: '13px', marginBottom: '24px' }}>
@@ -212,14 +234,14 @@ export const LoginPage: React.FC = () => {
                 <label style={{ fontSize: '12px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'block', marginBottom: '8px' }}>
                   Role Selection
                 </label>
-                <div style={{ display: 'flex', gap: '8px' }}>
-                  {(['student', 'faculty', 'admin'] as const).map((r) => (
+                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                  {(['student', 'teacher', 'hod', 'staff', 'admin'] as const).map((r) => (
                     <button
                       key={r}
                       type="button"
                       onClick={() => setRole(r)}
                       className={role === r ? 'btn-primary' : 'btn-secondary'}
-                      style={{ flex: 1, padding: '8px', fontSize: '12px', textTransform: 'capitalize' }}
+                      style={{ flex: 1, minWidth: '70px', padding: '8px', fontSize: '11px', textTransform: 'uppercase', fontWeight: '700' }}
                     >
                       {r}
                     </button>
@@ -306,20 +328,36 @@ export const LoginPage: React.FC = () => {
             <p style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '10px', textAlign: 'center' }}>
               ⚡ Fast Demo Role Login
             </p>
-            <div style={{ display: 'flex', gap: '10px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
               <button
                 type="button"
                 onClick={() => setPresetCredentials('admin')}
                 className="btn-secondary"
-                style={{ flex: 1, padding: '8px', fontSize: '12px', border: '1px solid rgba(244, 63, 94, 0.3)', color: '#fb7185' }}
+                style={{ padding: '8px', fontSize: '11px', border: '1px solid rgba(244, 63, 94, 0.3)', color: '#fb7185' }}
               >
                 Admin Demo
               </button>
               <button
                 type="button"
+                onClick={() => setPresetCredentials('hod')}
+                className="btn-secondary"
+                style={{ padding: '8px', fontSize: '11px', border: '1px solid rgba(99, 102, 241, 0.3)', color: '#818cf8' }}
+              >
+                HOD Demo
+              </button>
+              <button
+                type="button"
+                onClick={() => setPresetCredentials('teacher')}
+                className="btn-secondary"
+                style={{ padding: '8px', fontSize: '11px', border: '1px solid rgba(6, 182, 212, 0.3)', color: '#22d3ee' }}
+              >
+                Teacher Demo
+              </button>
+              <button
+                type="button"
                 onClick={() => setPresetCredentials('student')}
                 className="btn-secondary"
-                style={{ flex: 1, padding: '8px', fontSize: '12px', border: '1px solid rgba(16, 185, 129, 0.3)', color: '#34d399' }}
+                style={{ padding: '8px', fontSize: '11px', border: '1px solid rgba(16, 185, 129, 0.3)', color: '#34d399' }}
               >
                 Student Demo
               </button>

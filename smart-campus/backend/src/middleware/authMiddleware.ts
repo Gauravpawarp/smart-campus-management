@@ -5,7 +5,7 @@ export interface AuthenticatedContext extends Context {
   user?: TokenPayload;
 }
 
-export function authMiddleware(allowedRoles?: ('admin' | 'faculty' | 'student')[]) {
+export function authMiddleware(allowedRoles?: ('admin' | 'hod' | 'teacher' | 'faculty' | 'student' | 'staff')[]) {
   return async (c: Context, next: Next) => {
     const authHeader = c.req.header('Authorization');
     if (!authHeader || !authHeader.startsWith('Bearer ')) {

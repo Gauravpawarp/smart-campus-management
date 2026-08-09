@@ -5,7 +5,7 @@ export interface User {
   id: string;
   email: string;
   fullName: string;
-  role: 'admin' | 'faculty' | 'student';
+  role: 'admin' | 'hod' | 'teacher' | 'faculty' | 'student' | 'staff';
   department?: string | null;
   studentId?: string | null;
   employeeId?: string | null;
@@ -53,13 +53,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return userData;
   };
 
-  const register = async (data: any): Promise<User> => {
+  const register = async (data: any): Promise<any> => {
     const res = await apiClient.post('/auth/register', data);
-    const { user: userData, accessToken, refreshToken } = res.data;
-    localStorage.setItem('access_token', accessToken);
-    localStorage.setItem('refresh_token', refreshToken);
-    setUser(userData);
-    return userData;
+    const { user: userData, accessToken, refreshToken, requiresApproval } = res.data;
+    if (!requiresApproval) {
+      localStorage.setItem('access_token', accessToken);
+      localStorage.setItem('refresh_token', refreshToken);
+      setUser(userData);
+    }
+    return res.data;
   };
 
   const logout = () => {

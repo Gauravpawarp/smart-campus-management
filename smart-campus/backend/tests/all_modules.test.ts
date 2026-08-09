@@ -137,4 +137,112 @@ describe('Smart Campus Core Modules End-to-End Suite', () => {
     const riskBody = (await riskRes.json()) as any;
     expect(riskBody.flaggedStudents.length).toBeGreaterThan(0);
   });
+
+  it('8. Universal Auth & Admin Approval Workflow', async () => {
+    // 1. Register a new student (starts as pending)
+    const regRes = await app.request('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'pendingstudent@smartcampus.edu',
+        password: 'pass1234',
+        fullName: 'Pending Student',
+        role: 'student',
+        department: 'Computer Science',
+      }),
+    });
+    expect(regRes.status).toBe(201);
+    const regBody = (await regRes.json()) as any;
+    expect(regBody.requiresApproval).toBe(true);
+
+    // 2. Try to log in with pending user -> should be rejected with 403
+    const blockedRes = await app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'pendingstudent@smartcampus.edu', password: 'pass1234' }),
+    });
+    expect(blockedRes.status).toBe(403);
+    const blockedBody = (await blockedRes.json()) as any;
+    expect(blockedBody.error).toContain('pending Admin approval');
+
+    // 3. Admin fetches pending users list
+    const pendingListRes = await app.request('/api/auth/pending-users', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    expect(pendingListRes.status).toBe(200);
+    const pendingListBody = (await pendingListRes.json()) as any;
+    const targetUser = pendingListBody.pendingUsers.find((u: any) => u.email === 'pendingstudent@smartcampus.edu');
+    expect(targetUser).toBeDefined();
+
+    // 4. Admin approves user
+    const approveRes = await app.request('/api/auth/approve-user', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ userId: targetUser.id, action: 'approve' }),
+    });
+    expect(approveRes.status).toBe(200);
+
+    // 5. User logs in now -> success 200
+    const approvedLoginRes = await app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'pendingstudent@smartcampus.edu', password: 'pass1234' }),
+    });
+    expect(approvedLoginRes.status).toBe(200);
+  });
+
+  it('9. HOD Teacher Creation & Bulk Student CSV Import', async () => {
+    // 1. HOD Login
+    const hLoginRes = await app.request('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'hod@smartcampus.edu', password: 'hod123' }),
+    });
+    expect(hLoginRes.status).toBe(200);
+    const hodBody = (await hLoginRes.json()) as any;
+    const hodToken = hodBody.accessToken;
+
+    // 2. HOD creates a Teacher -> auto-assigned to HOD department
+    const createTeacherRes = await app.request('/api/auth/create-user', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${hodToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        email: 'shannon@smartcampus.edu',
+        password: 'pass1234',
+        fullName: 'Prof. Claude Shannon',
+        role: 'teacher',
+      }),
+    });
+    expect(createTeacherRes.status).toBe(201);
+    const teacherBody = (await createTeacherRes.json()) as any;
+    expect(teacherBody.user.role).toBe('teacher');
+    expect(teacherBody.user.department).toBe('Computer Science');
+    expect(teacherBody.user.isApproved).toBe(true);
+
+    // 3. HOD bulk imports students
+    const importRes = await app.request('/api/auth/import-students', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${hodToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        students: [
+          { fullName: 'Student Alpha', email: 'alpha@smartcampus.edu' },
+          { fullName: 'Student Beta', email: 'beta@smartcampus.edu' },
+          { fullName: 'Student Gamma', email: 'gamma@smartcampus.edu' },
+        ],
+      }),
+    });
+    expect(importRes.status).toBe(201);
+    const importBody = (await importRes.json()) as any;
+    expect(importBody.importedCount).toBe(3);
+    expect(importBody.students[0].department).toBe('Computer Science');
+  });
 });

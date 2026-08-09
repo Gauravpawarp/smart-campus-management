@@ -20,12 +20,16 @@ import {
   User,
   ShieldCheck,
   Building,
-  Sparkles
+  Sparkles,
+  UserCheck,
+  Upload,
+  PlusCircle,
+  FileSpreadsheet
 } from 'lucide-react';
 
 export const DashboardPage: React.FC = () => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState<'overview' | 'academic' | 'attendance' | 'fees' | 'hostel' | 'analytics'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'academic' | 'attendance' | 'fees' | 'hostel' | 'analytics' | 'approvals' | 'management'>('overview');
   
   // Data states
   const [courses, setCourses] = useState<any[]>([]);
@@ -35,15 +39,30 @@ export const DashboardPage: React.FC = () => {
   const [rooms, setRooms] = useState<any[]>([]);
   const [books, setBooks] = useState<any[]>([]);
   const [dropoutRisk, setDropoutRisk] = useState<any>(null);
+  const [pendingUsers, setPendingUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [paymentSuccess, setPaymentSuccess] = useState<string | null>(null);
+
+  // User & Student Management States
+  const [newFullName, setNewFullName] = useState<string>('');
+  const [newUserEmail, setNewUserEmail] = useState<string>('');
+  const [newUserRole, setNewUserRole] = useState<'teacher' | 'student' | 'staff'>('teacher');
+  const [newUserDept, setNewUserDept] = useState<string>(user?.department || 'Computer Science');
+  const [newUserPass, setNewUserPass] = useState<string>('Pass@1234');
+  const [createSuccessMsg, setCreateSuccessMsg] = useState<string | null>(null);
+
+  // Bulk CSV States
+  const [csvContent, setCsvContent] = useState<string>(
+    'fullName,email,department,studentId\nRahul Sharma,rahul@smartcampus.edu,Computer Science,STU-2026-101\nPriya Patel,priya@smartcampus.edu,Computer Science,STU-2026-102\nAniket Verma,aniket@smartcampus.edu,Computer Science,STU-2026-103'
+  );
+  const [importStatusMsg, setImportStatusMsg] = useState<string | null>(null);
 
   // Load Module Data
   useEffect(() => {
     const loadAllModuleData = async () => {
       setLoading(true);
       try {
-        const [cRes, tRes, attRes, fRes, rRes, bRes, rkRes] = await Promise.allSettled([
+        const promises: Promise<any>[] = [
           apiClient.get('/academic/courses'),
           apiClient.get('/academic/timetable'),
           apiClient.get('/attendance/me'),
@@ -51,15 +70,22 @@ export const DashboardPage: React.FC = () => {
           apiClient.get('/campus/hostel/rooms'),
           apiClient.get('/campus/library/books'),
           apiClient.get('/analytics/dropout-risk'),
-        ]);
+        ];
 
-        if (cRes.status === 'fulfilled') setCourses(cRes.value.data.courses || []);
-        if (tRes.status === 'fulfilled') setTimetable(tRes.value.data.timetable || []);
-        if (attRes.status === 'fulfilled') setAttendanceData(attRes.value.data);
-        if (fRes.status === 'fulfilled') setFeesData(fRes.value.data.fees || []);
-        if (rRes.status === 'fulfilled') setRooms(rRes.value.data.rooms || []);
-        if (bRes.status === 'fulfilled') setBooks(bRes.value.data.books || []);
-        if (rkRes.status === 'fulfilled') setDropoutRisk(rkRes.value.data);
+        if (user?.role === 'admin' || user?.role === 'hod') {
+          promises.push(apiClient.get('/auth/pending-users'));
+        }
+
+        const results = await Promise.allSettled(promises);
+
+        if (results[0].status === 'fulfilled') setCourses(results[0].value.data.courses || []);
+        if (results[1].status === 'fulfilled') setTimetable(results[1].value.data.timetable || []);
+        if (results[2].status === 'fulfilled') setAttendanceData(results[2].value.data);
+        if (results[3].status === 'fulfilled') setFeesData(results[3].value.data.fees || []);
+        if (results[4].status === 'fulfilled') setRooms(results[4].value.data.rooms || []);
+        if (results[5].status === 'fulfilled') setBooks(results[5].value.data.books || []);
+        if (results[6].status === 'fulfilled') setDropoutRisk(results[6].value.data);
+        if (results[7] && results[7].status === 'fulfilled') setPendingUsers(results[7].value.data.pendingUsers || []);
       } catch (err) {
         console.error('Error fetching module data:', err);
       } finally {
@@ -68,7 +94,85 @@ export const DashboardPage: React.FC = () => {
     };
 
     loadAllModuleData();
-  }, []);
+  }, [user]);
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCreateSuccessMsg(null);
+    try {
+      const targetDept = user?.role === 'hod' ? (user.department || newUserDept) : newUserDept;
+      const res = await apiClient.post('/auth/create-user', {
+        fullName: newFullName,
+        email: newUserEmail,
+        password: newUserPass,
+        role: newUserRole,
+        department: targetDept,
+        employeeId: newUserRole !== 'student' ? `EMP-${Date.now().toString().slice(-4)}` : undefined,
+        studentId: newUserRole === 'student' ? `STU-${Date.now().toString().slice(-4)}` : undefined,
+      });
+
+      setCreateSuccessMsg(`🎉 Successfully created ${newUserRole} "${res.data.user.fullName}" in department "${res.data.user.department || 'General'}"!`);
+      setNewFullName('');
+      setNewUserEmail('');
+    } catch (err: any) {
+      alert('Failed to create user: ' + (err.response?.data?.error || err.message));
+    }
+  };
+
+  const handleCsvBulkImport = async () => {
+    setImportStatusMsg(null);
+    try {
+      // Parse CSV text
+      const lines = csvContent.trim().split('\n');
+      if (lines.length <= 1) {
+        alert('Please provide CSV data with a header and at least one student row.');
+        return;
+      }
+
+      const headers = lines[0].split(',').map((h) => h.trim().toLowerCase());
+      const studentRecords: any[] = [];
+
+      for (let i = 1; i < lines.length; i++) {
+        const cols = lines[i].split(',').map((c) => c.trim());
+        if (cols.length < 2 || !cols[0] || !cols[1]) continue;
+
+        const record: any = {};
+        headers.forEach((h, idx) => {
+          if (h.includes('name')) record.fullName = cols[idx];
+          else if (h.includes('email')) record.email = cols[idx];
+          else if (h.includes('dept') || h.includes('department')) record.department = cols[idx];
+          else if (h.includes('id') || h.includes('student')) record.studentId = cols[idx];
+        });
+
+        if (!record.fullName) record.fullName = cols[0];
+        if (!record.email) record.email = cols[1];
+        if (!record.department && user?.department) record.department = user.department;
+
+        studentRecords.push(record);
+      }
+
+      if (studentRecords.length === 0) {
+        alert('No valid student records found in CSV text.');
+        return;
+      }
+
+      const res = await apiClient.post('/auth/import-students', { students: studentRecords });
+      setImportStatusMsg(`🚀 Successfully imported ${res.data.importedCount} students! All records are auto-approved for login.`);
+    } catch (err: any) {
+      alert('Bulk import failed: ' + (err.response?.data?.error || err.message));
+    }
+  };
+
+  const handleApproval = async (userId: string, action: 'approve' | 'reject') => {
+    try {
+      await apiClient.post('/auth/approve-user', { userId, action });
+      const pRes = await apiClient.get('/auth/pending-users');
+      setPendingUsers(pRes.data.pendingUsers || []);
+      alert(`User ${action === 'approve' ? 'approved' : 'rejected'} successfully!`);
+    } catch (err: any) {
+      alert(`Failed to ${action} user: ` + (err.response?.data?.error || err.message));
+    }
+  };
 
   const handlePayFee = async (feeId: string) => {
     setPaymentSuccess(null);
@@ -151,6 +255,8 @@ export const DashboardPage: React.FC = () => {
           { id: 'fees', label: 'Fees & Payments', icon: CreditCard },
           { id: 'hostel', label: 'Hostel & Library', icon: Home },
           { id: 'analytics', label: 'Dropout Risk Signals', icon: AlertTriangle },
+          ...(user?.role === 'admin' || user?.role === 'hod' ? [{ id: 'management', label: 'User & Student Management', icon: UserCheck }] : []),
+          ...(user?.role === 'admin' || user?.role === 'hod' ? [{ id: 'approvals', label: `User Approvals (${pendingUsers.length})`, icon: ShieldCheck }] : []),
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
@@ -420,6 +526,230 @@ export const DashboardPage: React.FC = () => {
                 </div>
               ))}
             </div>
+          )}
+        </div>
+      )}
+
+      {/* Tab Content: User & Student Management (Admin & HOD) */}
+      {activeTab === 'management' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }} className="animate-fade-in">
+          {/* Top Banner Notice */}
+          <div className="glass-panel" style={{ padding: '24px', background: 'linear-gradient(135deg, rgba(99, 102, 241, 0.12), rgba(15, 22, 41, 0.8))', border: '1px solid rgba(99, 102, 241, 0.3)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <UserCheck size={28} color="var(--accent-cyan)" />
+              <div>
+                <h3 style={{ fontSize: '18px', color: '#ffffff', margin: 0 }}>
+                  {user?.role === 'hod' ? `HOD Management Hub - ${user.department} Department` : 'Admin User & Student Onboarding System'}
+                </h3>
+                <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: '4px 0 0 0' }}>
+                  {user?.role === 'hod'
+                    ? `As HOD of ${user.department}, teachers created here default automatically to your department and are auto-approved.`
+                    : 'Create single teachers/staff accounts or bulk-import student cohorts via CSV/Excel formats.'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: '24px' }}>
+            {/* Form 1: Add Single Teacher / Staff */}
+            <div className="glass-panel" style={{ padding: '28px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
+                <PlusCircle size={20} color="var(--accent-emerald)" />
+                <h3 style={{ fontSize: '18px', color: '#ffffff', margin: 0 }}>Create Teacher / Staff Account</h3>
+              </div>
+
+              {createSuccessMsg && (
+                <div style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.4)', padding: '10px 14px', borderRadius: '10px', color: '#34d399', fontSize: '13px', marginBottom: '16px' }}>
+                  {createSuccessMsg}
+                </div>
+              )}
+
+              <form onSubmit={handleCreateUser} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                    Full Name
+                  </label>
+                  <input
+                    type="text"
+                    className="input-field"
+                    placeholder="e.g. Dr. Alan Turing"
+                    value={newFullName}
+                    onChange={(e) => setNewFullName(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                    Campus Email
+                  </label>
+                  <input
+                    type="email"
+                    className="input-field"
+                    placeholder="alan.turing@smartcampus.edu"
+                    value={newUserEmail}
+                    onChange={(e) => setNewUserEmail(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <div style={{ display: 'flex', gap: '12px' }}>
+                  <div style={{ flex: 1 }}>
+                    <label style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                      Assign Role
+                    </label>
+                    <select
+                      className="input-field"
+                      value={newUserRole}
+                      onChange={(e) => setNewUserRole(e.target.value as any)}
+                    >
+                      <option value="teacher">Teacher / Faculty</option>
+                      <option value="staff">Department Staff</option>
+                      <option value="student">Student</option>
+                    </select>
+                  </div>
+
+                  <div style={{ flex: 1 }}>
+                    <label style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                      Department
+                    </label>
+                    <input
+                      type="text"
+                      className="input-field"
+                      value={user?.role === 'hod' ? (user.department || 'Computer Science') : newUserDept}
+                      onChange={(e) => setNewUserDept(e.target.value)}
+                      disabled={user?.role === 'hod'}
+                      style={{ background: user?.role === 'hod' ? 'rgba(255, 255, 255, 0.05)' : undefined }}
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-secondary)', textTransform: 'uppercase', display: 'block', marginBottom: '6px' }}>
+                    Temporary Password
+                  </label>
+                  <input
+                    type="text"
+                    className="input-field"
+                    value={newUserPass}
+                    onChange={(e) => setNewUserPass(e.target.value)}
+                    required
+                  />
+                </div>
+
+                <button type="submit" className="btn-primary" style={{ marginTop: '8px', padding: '12px', display: 'flex', justifyContent: 'center', gap: '8px' }}>
+                  <span>✓ Create & Approve Account</span>
+                </button>
+              </form>
+            </div>
+
+            {/* Form 2: Bulk Import Students via CSV */}
+            <div className="glass-panel" style={{ padding: '28px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginBottom: '16px' }}>
+                <FileSpreadsheet size={20} color="var(--accent-cyan)" />
+                <h3 style={{ fontSize: '18px', color: '#ffffff', margin: 0 }}>Bulk Import Students via CSV / Excel</h3>
+              </div>
+
+              {importStatusMsg && (
+                <div style={{ background: 'rgba(6, 182, 212, 0.15)', border: '1px solid rgba(6, 182, 212, 0.4)', padding: '10px 14px', borderRadius: '10px', color: '#22d3ee', fontSize: '13px', marginBottom: '16px' }}>
+                  {importStatusMsg}
+                </div>
+              )}
+
+              <p style={{ fontSize: '12px', color: 'var(--text-secondary)', marginBottom: '10px' }}>
+                Paste CSV/Excel rows below or edit the template data. Headers: <code>fullName, email, department, studentId</code>
+              </p>
+
+              <textarea
+                className="input-field"
+                rows={7}
+                style={{ fontFamily: 'monospace', fontSize: '12px', lineHeight: '1.4', whiteSpace: 'pre' }}
+                value={csvContent}
+                onChange={(e) => setCsvContent(e.target.value)}
+              />
+
+              <button
+                type="button"
+                onClick={handleCsvBulkImport}
+                className="btn-primary"
+                style={{ marginTop: '16px', padding: '12px', width: '100%', display: 'flex', justifyContent: 'center', gap: '8px', background: 'var(--accent-cyan)' }}
+              >
+                <Upload size={16} />
+                <span>🚀 Parse & Import Student Batch</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab Content 7: Admin User Approvals */}
+      {activeTab === 'approvals' && (
+        <div className="glass-panel animate-fade-in" style={{ padding: '28px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '16px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div style={{ width: '42px', height: '42px', borderRadius: '10px', background: 'rgba(99, 102, 241, 0.15)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <ShieldCheck size={24} color="var(--primary)" />
+              </div>
+              <div>
+                <h3 style={{ fontSize: '20px', color: '#ffffff', margin: 0 }}>Pending User Registration Approvals</h3>
+                <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: 0 }}>Approve or reject new faculty and student access requests</p>
+              </div>
+            </div>
+            <span className="badge badge-admin" style={{ padding: '6px 14px', fontSize: '12px' }}>
+              {pendingUsers.length} Pending Approval{pendingUsers.length === 1 ? '' : 's'}
+            </span>
+          </div>
+
+          {pendingUsers.length === 0 ? (
+            <div style={{ padding: '48px', textAlign: 'center', background: 'rgba(15, 22, 41, 0.5)', borderRadius: '14px', border: '1px dashed var(--border)' }}>
+              <CheckCircle2 size={40} color="var(--accent-emerald)" style={{ marginBottom: '12px' }} />
+              <h4 style={{ color: '#ffffff', fontSize: '16px', margin: '0 0 6px 0' }}>All User Registrations Processed!</h4>
+              <p style={{ color: 'var(--text-secondary)', fontSize: '13px', margin: 0 }}>There are currently no pending student or faculty accounts awaiting approval.</p>
+            </div>
+          ) : (
+            <table className="modern-table">
+              <thead>
+                <tr>
+                  <th>Applicant Name</th>
+                  <th>Email Address</th>
+                  <th>Requested Role</th>
+                  <th>Department</th>
+                  <th>ID Number</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pendingUsers.map((u) => (
+                  <tr key={u.id}>
+                    <td style={{ fontWeight: '700', color: '#ffffff' }}>{u.fullName}</td>
+                    <td style={{ color: 'var(--accent-cyan)' }}>{u.email}</td>
+                    <td>
+                      <span className={`badge badge-${u.role}`}>{u.role}</span>
+                    </td>
+                    <td style={{ color: 'var(--text-secondary)' }}>{u.department || 'N/A'}</td>
+                    <td style={{ color: 'var(--text-muted)', fontSize: '12px' }}>{u.studentId || u.employeeId || 'N/A'}</td>
+                    <td>
+                      <div style={{ display: 'flex', gap: '8px' }}>
+                        <button
+                          onClick={() => handleApproval(u.id, 'approve')}
+                          className="btn-primary"
+                          style={{ padding: '6px 14px', fontSize: '12px', background: 'var(--accent-emerald)' }}
+                        >
+                          ✓ Approve
+                        </button>
+                        <button
+                          onClick={() => handleApproval(u.id, 'reject')}
+                          className="btn-secondary"
+                          style={{ padding: '6px 14px', fontSize: '12px', borderColor: 'rgba(244, 63, 94, 0.4)', color: '#fb7185' }}
+                        >
+                          ✕ Reject
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
       )}

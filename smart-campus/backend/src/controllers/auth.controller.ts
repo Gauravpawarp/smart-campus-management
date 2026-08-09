@@ -1,6 +1,6 @@
 import { Context } from 'hono';
 import { AuthService } from '../services/auth.service.js';
-import { registerSchema, loginSchema, refreshTokenSchema } from '../lib/validators.js';
+import { registerSchema, loginSchema, refreshTokenSchema, bulkImportStudentsSchema } from '../lib/validators.js';
 
 export class AuthController {
   static async departments(c: Context) {
@@ -22,6 +22,33 @@ export class AuthController {
     }
   }
 
+  static async createUser(c: Context) {
+    try {
+      const creatorPayload = c.get('user');
+      const body = await c.req.json();
+      const validatedData = registerSchema.parse(body);
+      const newUser = await AuthService.createUserByAdminOrHod(validatedData, creatorPayload);
+      return c.json({ message: 'User created successfully', user: newUser }, 201);
+    } catch (err: any) {
+      if (err.message.includes('already exists')) {
+        return c.json({ error: err.message }, 400);
+      }
+      throw err;
+    }
+  }
+
+  static async bulkImportStudents(c: Context) {
+    try {
+      const creatorPayload = c.get('user');
+      const body = await c.req.json();
+      const validatedData = bulkImportStudentsSchema.parse(body);
+      const result = await AuthService.importStudentsBulk(validatedData.students, creatorPayload);
+      return c.json({ message: `Successfully imported ${result.importedCount} students`, ...result }, 201);
+    } catch (err: any) {
+      return c.json({ error: err.message }, 400);
+    }
+  }
+
   static async login(c: Context) {
     try {
       const body = await c.req.json();
@@ -32,8 +59,26 @@ export class AuthController {
       if (err.message.includes('Invalid email or password')) {
         return c.json({ error: err.message }, 401);
       }
+      if (err.message.includes('pending Admin approval')) {
+        return c.json({ error: err.message }, 403);
+      }
       throw err;
     }
+  }
+
+  static async getPendingUsers(c: Context) {
+    const pendingUsers = await AuthService.getPendingUsers();
+    return c.json({ pendingUsers }, 200);
+  }
+
+  static async approveUser(c: Context) {
+    const body = await c.req.json();
+    const { userId, action } = body;
+    if (!userId || !['approve', 'reject'].includes(action)) {
+      return c.json({ error: 'Invalid parameters. Require userId and action (approve|reject).' }, 400);
+    }
+    const result = await AuthService.approveUser(userId, action);
+    return c.json({ message: `User ${action}d successfully`, ...result }, 200);
   }
 
   static async refresh(c: Context) {
