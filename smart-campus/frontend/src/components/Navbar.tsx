@@ -1,9 +1,12 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { LogOut, ShieldCheck, Sparkles, Clock } from 'lucide-react';
+import { useSiteConfig } from '../context/SiteConfigContext';
+import { LogOut, ShieldCheck, Sparkles, Clock, Cpu, Sliders } from 'lucide-react';
 
 export const Navbar: React.FC = () => {
   const { user, logout } = useAuth();
+  const { siteConfig } = useSiteConfig();
   const [currentTime, setCurrentTime] = useState<string>('');
 
   useEffect(() => {
@@ -23,27 +26,52 @@ export const Navbar: React.FC = () => {
   return (
     <header className="site-header">
       <div className="inner">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+        <Link to="/landing" style={{ display: 'flex', alignItems: 'center', gap: 14, textDecoration: 'none' }}>
           <div className="brand-bubble">
-            <img src="/svcet%20rajuri.png" alt="SVCET Rajuri" style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+            {siteConfig.logoUrl ? (
+              <img src={siteConfig.logoUrl} alt={siteConfig.systemName} style={{ width: '100%', height: '100%', objectFit: 'contain' }} />
+            ) : (
+              <Cpu size={22} color={siteConfig.primaryColor} />
+            )}
           </div>
 
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <h1 style={{ fontSize: 19, fontWeight: 800, margin: 0 }} className="gradient-text">Smart Campus</h1>
-              <span style={{ fontSize: 10, padding: '2px 8px', borderRadius: 10, background: 'rgba(99,102,241,0.12)', color: '#a5b4fc', border: '1px solid rgba(99,102,241,0.28)', fontWeight: 700 }}>v2.0</span>
+              <h1 style={{ fontSize: 19, fontWeight: 800, margin: 0, color: siteConfig.primaryColor }}>{siteConfig.systemName || 'Smart Campus'}</h1>
             </div>
-            <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: 0 }}>Institutional OS & AI Assistant</p>
+            <p style={{ fontSize: 12, color: 'var(--text-secondary)', margin: 0 }}>{siteConfig.systemTagline || 'Institutional Operations OS'}</p>
           </div>
-        </div>
+        </Link>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 24 }}>
           {currentTime && (
-            <div className="nav-clock"><Clock size={14} color="var(--accent-cyan)" /><span>{currentTime}</span></div>
+            <div className="nav-clock"><Clock size={14} color="var(--primary)" /><span>{currentTime}</span></div>
           )}
 
           {user && (
             <div className="user-bar">
+              {user.role === 'admin' && (
+                <Link
+                  to="/admin"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    padding: '8px 14px',
+                    borderRadius: 10,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    background: '#eff6ff',
+                    color: siteConfig.primaryColor,
+                    border: '1px solid #bfdbfe',
+                    textDecoration: 'none',
+                  }}
+                >
+                  <Sliders size={14} />
+                  <span>Admin Portal</span>
+                </Link>
+              )}
+
               <div style={{ textAlign: 'right' }}>
                 <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text-main)' }}>{user.fullName}</div>
                 <div style={{ marginTop: 2 }}><span className={`badge badge-${user.role}`}>{user.role}</span></div>

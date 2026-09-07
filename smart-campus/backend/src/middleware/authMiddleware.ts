@@ -26,8 +26,20 @@ export function authMiddleware(allowedRoles?: ('admin' | 'hod' | 'teacher' | 'fa
       }
     }
 
-    // Attach user payload to request context
+    // Attach user payload and institution context to request context
     c.set('user', payload);
+    if (payload.institutionId) {
+      c.set('institutionId', payload.institutionId);
+    }
     await next();
   };
+}
+
+export function getTenantContext(c: Context): { user: TokenPayload; institutionId: string } {
+  const user = c.get('user') as TokenPayload | undefined;
+  if (!user) {
+    throw new Error('Authentication required');
+  }
+  const institutionId = user.institutionId || (c.get('institutionId') as string) || 'default-institution-id';
+  return { user, institutionId };
 }

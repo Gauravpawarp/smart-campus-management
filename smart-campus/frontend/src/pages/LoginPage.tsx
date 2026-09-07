@@ -1,17 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useSiteConfig } from '../context/SiteConfigContext';
 import { apiClient } from '../api/client';
-import { LogIn, UserPlus, Sparkles, Shield, UserCheck, ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { LogIn, UserPlus, Sparkles, Shield, UserCheck, ArrowRight, Eye, EyeOff, Building2 } from 'lucide-react';
 
 export const LoginPage: React.FC = () => {
   const navigate = useNavigate();
   const { login, register } = useAuth();
+  const { siteConfig } = useSiteConfig();
   const [isRegister, setIsRegister] = useState<boolean>(false);
-  const [email, setEmail] = useState<string>('admin@smartcampus.edu');
-  const [password, setPassword] = useState<string>('admin123');
+  const [email, setEmail] = useState<string>('');
+  const [password, setPassword] = useState<string>('');
   const [fullName, setFullName] = useState<string>('');
-  const [role, setRole] = useState<'admin' | 'hod' | 'teacher' | 'student' | 'staff'>('admin');
+  const [role, setRole] = useState<'hod' | 'teacher' | 'student' | 'staff'>('student');
   const [departmentOptions, setDepartmentOptions] = useState<string[]>(['Computer Science', 'AI & DS']);
   const [department, setDepartment] = useState<string>('Computer Science');
   const [departmentMode, setDepartmentMode] = useState<'select' | 'other'>('select');
@@ -67,7 +69,7 @@ export const LoginPage: React.FC = () => {
           setInfoMessage('🎉 Registration submitted! Your account is pending Admin approval. An administrator must approve your login before you can sign in.');
           setIsRegister(false);
         } else {
-          navigate('/app');
+          navigate('/login');
         }
 
         if (selectedDepartment && !departmentOptions.includes(selectedDepartment)) {
@@ -75,7 +77,7 @@ export const LoginPage: React.FC = () => {
         }
       } else {
         await login(email, password);
-        navigate('/app');
+        navigate('/login');
       }
     } catch (err: any) {
       setError(err.response?.data?.error || err.message || 'Authentication failed');
@@ -84,29 +86,8 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const setPresetCredentials = (presetRole: 'admin' | 'student' | 'hod' | 'teacher') => {
-    setIsRegister(false);
-    if (presetRole === 'admin') {
-      setRole('admin');
-      setEmail('admin@smartcampus.edu');
-      setPassword('admin123');
-    } else if (presetRole === 'hod') {
-      setRole('hod');
-      setEmail('hod@smartcampus.edu');
-      setPassword('hod123');
-    } else if (presetRole === 'teacher') {
-      setRole('teacher');
-      setEmail('teacher@smartcampus.edu');
-      setPassword('teacher123');
-    } else if (presetRole === 'student') {
-      setRole('student');
-      setEmail('student@smartcampus.edu');
-      setPassword('student123');
-    }
-  };
-
   return (
-    <div style={{ minHeight: 'calc(100vh - 80px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '32px 16px' }}>
+    <div style={{ minHeight: 'calc(100vh - 80px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '32px 16px', background: 'var(--bg-main)' }}>
       <div
         className="glass-panel animate-fade-in"
         style={{
@@ -115,37 +96,44 @@ export const LoginPage: React.FC = () => {
           padding: '40px',
           position: 'relative',
           overflow: 'hidden',
-          borderColor: 'rgba(99, 102, 241, 0.25)',
+          borderColor: '#e2e8f0',
+          boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.05), 0 8px 10px -6px rgba(0, 0, 0, 0.03)',
         }}
       >
-        {/* Glow accent */}
-        <div style={{ position: 'absolute', top: '-100px', right: '-100px', width: '200px', height: '200px', background: 'var(--primary-glow)', filter: 'blur(60px)', pointerEvents: 'none' }} />
-
         {/* Header */}
         <div style={{ textAlign: 'center', marginBottom: '32px' }}>
           <div
             style={{
               display: 'inline-flex',
-              width: '104px',
-              height: '104px',
+              width: '80px',
+              height: '80px',
               borderRadius: '20px',
-              background: '#ffffff',
-              boxShadow: '0 0 25px rgba(99, 102, 241, 0.25)',
+              background: '#f8fafc',
+              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
+              border: '1px solid #e2e8f0',
               marginBottom: '16px',
-              padding: '10px',
+              padding: siteConfig.logoUrl ? '10px' : '0',
               overflow: 'hidden',
               alignItems: 'center',
               justifyContent: 'center',
             }}
           >
-            <img
-              src="/svcet%20rajuri.png"
-              alt="SVCET Rajuri"
-              style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
-            />
+            {siteConfig.logoUrl ? (
+              <img
+                src={siteConfig.logoUrl}
+                alt={siteConfig.systemName || 'Institution Logo'}
+                style={{ width: '100%', height: '100%', objectFit: 'contain', display: 'block' }}
+              />
+            ) : (
+              <Building2 size={36} color="var(--primary)" />
+            )}
           </div>
-          <h2 style={{ fontSize: '26px', fontWeight: '800', color: '#ffffff' }} className="gradient-text">
-            {isRegister ? 'Create Campus Account' : 'Portal Access'}
+          <h2 style={{ fontSize: '26px', fontWeight: '800', color: '#0f172a' }}>
+            {isRegister
+              ? 'Create Campus Account'
+              : siteConfig.systemName
+              ? `${siteConfig.systemName} Access`
+              : 'Portal Access'}
           </h2>
           <p style={{ color: 'var(--text-secondary)', fontSize: '14px', marginTop: '6px' }}>
             {isRegister ? 'Register your profile to access institutional resources' : 'Sign in with your campus role & credentials'}
@@ -153,13 +141,13 @@ export const LoginPage: React.FC = () => {
         </div>
 
         {infoMessage && (
-          <div style={{ background: 'rgba(16, 185, 129, 0.15)', border: '1px solid rgba(16, 185, 129, 0.4)', padding: '14px 18px', borderRadius: '12px', color: '#34d399', fontSize: '13px', marginBottom: '24px' }}>
+          <div style={{ background: '#ecfdf5', border: '1px solid #a7f3d0', padding: '14px 18px', borderRadius: '12px', color: '#065f46', fontSize: '13px', marginBottom: '24px' }}>
             {infoMessage}
           </div>
         )}
 
         {error && (
-          <div style={{ background: 'rgba(244, 63, 94, 0.12)', border: '1px solid rgba(244, 63, 94, 0.3)', padding: '12px 16px', borderRadius: '10px', color: '#fb7185', fontSize: '13px', marginBottom: '24px' }}>
+          <div style={{ background: '#fef2f2', border: '1px solid #fecdd3', padding: '12px 16px', borderRadius: '10px', color: '#9f1239', fontSize: '13px', marginBottom: '24px' }}>
             ⚠️ {error}
           </div>
         )}
@@ -240,7 +228,7 @@ export const LoginPage: React.FC = () => {
                   Role Selection
                 </label>
                 <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                  {(['student', 'teacher', 'hod', 'staff', 'admin'] as const).map((r) => (
+                  {(['student', 'teacher', 'hod', 'staff'] as const).map((r) => (
                     <button
                       key={r}
                       type="button"
@@ -321,54 +309,11 @@ export const LoginPage: React.FC = () => {
           <button
             type="button"
             onClick={() => { setIsRegister(!isRegister); setError(null); }}
-            style={{ background: 'none', color: 'var(--accent-cyan)', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
+            style={{ background: 'none', color: 'var(--primary)', border: 'none', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}
           >
             {isRegister ? 'Already registered? Sign In' : 'New user? Create an account'}
           </button>
         </div>
-
-        {/* Demo Fast Login Pills */}
-        {!isRegister && (
-          <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '1px solid var(--border)' }}>
-            <p style={{ fontSize: '11px', fontWeight: '700', color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '10px', textAlign: 'center' }}>
-              ⚡ Fast Demo Role Login
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={() => setPresetCredentials('admin')}
-                className="btn-secondary"
-                style={{ padding: '8px', fontSize: '11px', border: '1px solid rgba(244, 63, 94, 0.3)', color: '#fb7185' }}
-              >
-                Admin Demo
-              </button>
-              <button
-                type="button"
-                onClick={() => setPresetCredentials('hod')}
-                className="btn-secondary"
-                style={{ padding: '8px', fontSize: '11px', border: '1px solid rgba(99, 102, 241, 0.3)', color: '#818cf8' }}
-              >
-                HOD Demo
-              </button>
-              <button
-                type="button"
-                onClick={() => setPresetCredentials('teacher')}
-                className="btn-secondary"
-                style={{ padding: '8px', fontSize: '11px', border: '1px solid rgba(6, 182, 212, 0.3)', color: '#22d3ee' }}
-              >
-                Teacher Demo
-              </button>
-              <button
-                type="button"
-                onClick={() => setPresetCredentials('student')}
-                className="btn-secondary"
-                style={{ padding: '8px', fontSize: '11px', border: '1px solid rgba(16, 185, 129, 0.3)', color: '#34d399' }}
-              >
-                Student Demo
-              </button>
-            </div>
-          </div>
-        )}
       </div>
     </div>
   );
