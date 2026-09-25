@@ -1,10 +1,3 @@
-/* ============================================================================
-   RESET / CROSS-BROWSER BASELINE
-   Windows renders default form/box metrics slightly differently across
-   Edge, Chrome, and Firefox — this normalizes box-sizing and font
-   smoothing so spacing and blur don't drift between them.
-   ========================================================================== */
-
 .cc-root,
 .cc-root *,
 .cc-root *::before,
@@ -21,45 +14,32 @@
   appearance: none;
 }
 
-/* ============================================================================
-   TOKENS
-   ========================================================================== */
-
 .cc-root {
-  --bg-deep: #f7f9ff;
-  --bg-panel: rgba(255, 255, 255, 0.72);
+  --bg-deep: #ffffff;
+  --bg-panel: #ffffff;
   --cyan: #2563eb;
-  --violet: #7c3aed;
+  --violet: #1d4ed8;
   --gold: #d97706;
   --text-hi: #0f172a;
   --text-lo: #475569;
-  --glass-border: rgba(15, 23, 42, 0.08);
-  --glass-fill: rgba(255, 255, 255, 0.86);
-  --radius-lg: 24px;
-  --radius-md: 16px;
+  --glass-border: #e2e8f0;
+  --glass-fill: #ffffff;
+  --radius-lg: 20px;
+  --radius-md: 12px;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 
   background: var(--bg-deep);
   color: var(--text-hi);
   font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   position: relative;
-  /* NOTE: intentionally no overflow-x here. Setting overflow (even just
-     overflow-x) on an ancestor of a position:sticky element breaks the
-     sticky behavior in Chrome/Edge — that was the cause of the large
-     blank gap after the hero (the sticky frame stopped pinning, so the
-     rest of its 300vh container rendered as empty space before the
-     Ecosystem section appeared). The hero's own decorative glows are
-     already contained via overflow:hidden on .cc-hero-frame, so no
-     horizontal-scroll risk here. If you need to guard against horizontal
-     overflow globally, set it on <html>/<body> in your global stylesheet
-     instead of on this component root. */
 }
 
 .cc-container {
   width: 100%;
-  max-width: 1200px;
+  max-width: 100%;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 36px;
+  box-sizing: border-box;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -68,10 +48,6 @@
     transition-duration: 0.001ms !important;
   }
 }
-
-/* ============================================================================
-   NAVBAR
-   ========================================================================== */
 
 .cc-nav {
   position: fixed;
@@ -93,13 +69,15 @@
 }
 
 .cc-nav__inner {
-  max-width: 1200px;
+  width: 100%;
+  max-width: 100%;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 36px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
+  box-sizing: border-box;
 }
 
 .cc-nav__brand {
@@ -225,10 +203,6 @@
   border-color: rgba(37, 99, 235, 0.25);
   color: var(--cyan);
 }
-
-/* ============================================================================
-   HERO — sticky scroll sequence
-   ========================================================================== */
 
 .cc-hero-sticky {
   position: relative;
@@ -436,10 +410,6 @@
   box-shadow: 0 0 12px rgba(0, 240, 255, 0.6);
 }
 
-/* ============================================================================
-   GLASS + TILT PRIMITIVES
-   ========================================================================== */
-
 .cc-glass {
   background: var(--glass-fill);
   border: 1px solid var(--glass-border);
@@ -458,9 +428,6 @@
 
 .cc-tilt {
   perspective: 1000px;
-  /* Fills whatever height the grid row stretches this card's box to,
-     so cards with short text and cards with long text render the same
-     visible size instead of shrinking to their own content. */
   height: 100%;
 }
 
@@ -505,10 +472,7 @@
   transform: translateY(28px);
   transition: opacity 0.75s var(--ease), transform 0.75s var(--ease);
   will-change: opacity, transform;
-  /* No-op outside a stretching grid/flex parent (percentage height with
-     an auto-height containing block resolves to auto); inside a grid
-     row it lets this wrapper fill the row so the card inside can too —
-     needed so cards with different text lengths render the same size. */
+
   height: 100%;
 }
 
@@ -516,10 +480,6 @@
   opacity: 1;
   transform: translateY(0);
 }
-
-/* ============================================================================
-   SECTION SHELL
-   ========================================================================== */
 
 .cc-section {
   position: relative;
@@ -545,10 +505,6 @@
   font-size: 15px;
   line-height: 1.7;
 }
-
-/* ============================================================================
-   ECOSYSTEM
-   ========================================================================== */
 
 .cc-ecosystem-grid {
   display: grid;
@@ -578,10 +534,6 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
-
-/* ============================================================================
-   INSTITUTION
-   ========================================================================== */
 
 .cc-split {
   display: grid;
@@ -636,10 +588,6 @@
     margin: 8px auto 18px;
   }
 }
-
-/* ============================================================================
-   ACADEMICS
-   ========================================================================== */
 
 .cc-academics-grid {
   display: grid;
@@ -700,28 +648,14 @@
   }
 }
 
-/* ============================================================================
-   BENTO GRID MODULES
-   ========================================================================== */
-
 .cc-bento {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  /* minmax (not a fixed px height) lets a row grow if a tile's content
-     ever runs taller than the baseline — a fixed height here was why
-     the Core Engine tile could visually overflow into the row below
-     and overlap Global Access / Security Mesh. */
   grid-auto-rows: minmax(190px, auto);
   align-items: stretch;
   gap: 18px;
 }
 
-/* Core Engine is the only explicitly-sized tile: a 2x2 block. Every
-   other tile is left at the grid default (1 column x 1 row), so with
-   Core Engine placed first, normal row-major auto-placement stacks
-   the remaining four tiles into a matching 2x2 block immediately to
-   its right — two per row, filling exactly its height. No positioning
-   rules needed on the small tiles themselves. */
 .cc-bento-card--lg {
   grid-column: span 2;
   grid-row: span 2;
@@ -757,12 +691,6 @@
   font-size: 13px;
   line-height: 1.55;
 }
-
-/* ----------------------------------------------------------------------
-   Core Engine visual — fills the large bento tile's remaining space
-   with an orbiting-ring motif + live-style readouts instead of leaving
-   it looking empty under the short description.
-   ---------------------------------------------------------------------- */
 
 .cc-core-visual {
   display: flex;
@@ -867,17 +795,12 @@
     grid-template-columns: repeat(2, 1fr);
     grid-auto-rows: minmax(160px, auto);
   }
-  /* Full width, single row — the small tiles (already 1x1 by default)
-     auto-place into a tidy 2x2 block underneath instead of beside it. */
+
   .cc-bento-card--lg {
     grid-column: span 2;
     grid-row: span 1;
   }
 }
-
-/* ============================================================================
-   AI TERMINAL
-   ========================================================================== */
 
 .cc-terminal {
   max-width: 720px;
@@ -895,7 +818,7 @@
   gap: 8px;
   padding: 14px 18px;
   border-bottom: 1px solid var(--glass-border);
-  background: rgba(15, 23, 42, 0.03);
+  background: #f1f5f9;
 }
 
 .cc-terminal__dot {
@@ -905,13 +828,13 @@
 }
 
 .cc-terminal__dot--red {
-  background: #ff5f57;
+  background: #ef4444;
 }
 .cc-terminal__dot--gold {
-  background: var(--gold);
+  background: #f59e0b;
 }
 .cc-terminal__dot--cyan {
-  background: var(--cyan);
+  background: #2563eb;
 }
 
 .cc-terminal__label {
@@ -919,6 +842,7 @@
   font-size: 11.5px;
   color: var(--text-lo);
   letter-spacing: 0.03em;
+  font-weight: 600;
 }
 
 .cc-terminal__body {
@@ -929,21 +853,23 @@
   align-items: center;
   gap: 8px;
   min-height: 32px;
+  background: #ffffff;
 }
 
 .cc-terminal__prompt {
-  color: var(--gold);
+  color: var(--primary);
+  font-weight: 700;
 }
 
 .cc-terminal__text {
-  color: var(--cyan);
-  text-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
+  color: var(--text-hi);
+  font-weight: 600;
 }
 
 .cc-terminal__cursor {
   width: 8px;
   height: 18px;
-  background: var(--cyan);
+  background: var(--primary);
   animation: cc-blink 1s step-end infinite;
 }
 
@@ -979,10 +905,6 @@
   transform: translateY(-1px);
 }
 
-/* ============================================================================
-   ATTENDANCE FLOW — laser path
-   ========================================================================== */
-
 .cc-flow {
   position: relative;
   padding: 40px 0 10px;
@@ -995,7 +917,7 @@
 }
 
 .cc-flow__rail {
-  stroke: rgba(255, 255, 255, 0.08);
+  stroke: #e2e8f0;
   stroke-width: 2;
 }
 
@@ -1003,7 +925,6 @@
   stroke: var(--cyan);
   stroke-width: 2;
   stroke-dasharray: 6 10;
-  filter: drop-shadow(0 0 6px rgba(0, 240, 255, 0.8));
   animation: cc-laser-flow 1.4s linear infinite;
 }
 
@@ -1014,8 +935,7 @@
 }
 
 .cc-flow__pulse {
-  fill: var(--gold);
-  filter: drop-shadow(0 0 10px rgba(245, 158, 11, 0.9));
+  fill: var(--cyan);
 }
 
 .cc-flow__stages {
@@ -1087,17 +1007,16 @@
   flex-direction: column;
   align-items: center;
   gap: 16px;
-  background: rgba(255, 255, 255, 0.72);
+  background: #ffffff;
   border: 1px solid var(--glass-border);
   border-radius: var(--radius-lg);
-  box-shadow: 0 18px 40px -24px rgba(15, 23, 42, 0.2);
+  box-shadow: 0 4px 20px -2px rgba(0, 0, 0, 0.05);
 }
 
 .cc-quote__mark {
   font-size: 3.2rem;
   line-height: 1;
   color: var(--violet);
-  text-shadow: 0 0 20px rgba(139, 92, 246, 0.5);
   font-family: Georgia, serif;
 }
 
@@ -1114,7 +1033,7 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--cyan);
-  text-shadow: 0 0 10px rgba(0, 240, 255, 0.5);
+  font-weight: 600;
 }
 
 @media (max-width: 600px) {

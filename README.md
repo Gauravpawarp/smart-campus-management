@@ -1,21 +1,21 @@
 # 🎓 Smart Campus Management System
 
-An end-to-end, enterprise-grade campus management platform built with **React**, **Vite**, **Hono.js**, **Drizzle ORM**, **PostgreSQL (`pgvector`)**, and **TypeScript**. The application features role-based access control, academic scheduling, attendance tracking with hardware RFID webhooks, Razorpay online fee payments, hostel and library allocations, executive analytics, and an AI-powered campus chatbot.
+An end-to-end, enterprise-grade campus management platform built with **React**, **Vite**, **Hono.js**, **Drizzle ORM**, **PostgreSQL**, and **TypeScript**. The application features role-based access control, academic scheduling, attendance tracking with hardware RFID webhooks, Razorpay online fee payments, hostel and library allocations, executive analytics, AI-powered campus chatbot, and a fully configurable branding system for institutional white-labelling.
 
 ---
 
 ## 🛠️ Tech Stack Overview
 
-| Component                   | Technology                               | Purpose                                                       |
-| :-------------------------- | :--------------------------------------- | :------------------------------------------------------------ |
-| **Frontend UI**       | React 18, TypeScript, Vite               | Fast, responsive Single Page Application (SPA)                |
-| **Styling & Icons**   | Custom CSS (Glassmorphism), Lucide React | Modern dark/light responsive interface design                 |
-| **HTTP Client**       | Axios                                    | Interceptor-driven API communication & token refresh handling |
-| **Backend Server**    | Hono.js, Node.js                         | Ultra-fast TypeScript web API framework                       |
-| **Database & ORM**    | PostgreSQL, Drizzle ORM                  | Type-safe database schema and query builder                   |
-| **Vector Storage**    | `pgvector` extension                   | Vector embedding storage for AI RAG pipelines                 |
-| **Validation & Auth** | Zod, JWT, bcryptjs                       | Schema validation, password encryption, and session JWTs      |
-| **Testing**           | Vitest                                   | Backend unit and integration testing runner                   |
+| Component | Technology | Purpose |
+| :--- | :--- | :--- |
+| **Frontend UI** | React 18, TypeScript, Vite | Fast, responsive Single Page Application (SPA) |
+| **Styling & Icons** | Custom CSS (Glassmorphism), Lucide React | Modern clean white-minimalist responsive interface |
+| **HTTP Client** | Axios | Interceptor-driven API communication & token refresh |
+| **Backend Server** | Hono.js, Node.js | Ultra-fast TypeScript web API framework |
+| **Database & ORM** | PostgreSQL, Drizzle ORM | Type-safe schema, migrations, and query builder |
+| **Validation & Auth** | Zod, JWT, bcryptjs | Schema validation, password hashing, signed JWTs |
+| **Testing** | Vitest | Backend unit and integration test runner (30 tests) |
+| **Dev Tools** | tsx, drizzle-kit, cross-env | Live reload, migration CLI, env var portability |
 
 ---
 
@@ -31,20 +31,30 @@ Smart Campus Management/
 │   │   │   ├── controllers/           # Request controllers for all modules
 │   │   │   ├── db/
 │   │   │   │   ├── client.ts          # PostgreSQL pool connection & Drizzle client
-│   │   │   │   └── schema.ts          # Database tables & pgvector custom types
-│   │   │   ├── middleware/            # Auth JWT & global error middleware
-│   │   │   ├── routes/                # Module API route definitions
-│   │   │   └── services/              # Business logic & database operations
-│   │   ├── tests/                     # Integration tests (13 passing tests)
+│   │   │   │   ├── schema.ts          # All 15 table definitions & pgvector custom types
+│   │   │   │   ├── generate.ts        # Wrapper script: drizzle-kit generate with error handling
+│   │   │   │   ├── run_migrations.ts  # Migration runner (used by db:migrate & db:push)
+│   │   │   │   ├── clear_data.ts      # Destructive wipe of all tables (used by db:clear)
+│   │   │   │   └── migrations/        # Auto-generated SQL migration files
+│   │   │   ├── middleware/            # JWT auth & global error middleware
+│   │   │   ├── routes/                # Module API route definitions (9 route files)
+│   │   │   ├── services/              # Business logic & database operations
+│   │   │   └── tests/                 # Unit tests (auth, attendance, fees)
+│   │   ├── tests/                     # Integration tests (auth, all_modules, multi_tenancy)
+│   │   ├── drizzle.config.ts          # Drizzle Kit configuration
 │   │   └── package.json
 │   └── frontend/
 │       ├── src/
 │       │   ├── api/                   # Axios client with JWT auto-refresh
-│       │   ├── components/            # UI components (Navbar, AiChatWidget)
-│       │   ├── context/               # AuthContext state management
-│       │   ├── pages/                 # DashboardPage, LoginPage
-│       │   └── index.css              # Custom design system
-└── README.md                          # Project documentation
+│       │   ├── components/            # Navbar, AiChatWidget, landing/ sections, ui/ effects
+│       │   ├── context/               # AuthContext & SiteConfigContext state management
+│       │   ├── pages/
+│       │   │   ├── LandingPage.tsx    # Configurable public landing page
+│       │   │   ├── LoginPage.tsx      # Portal login
+│       │   │   ├── DashboardPage.tsx  # Role-based dashboard (all six roles)
+│       │   │   └── DevAdminPage.tsx   # Institution setup & branding admin panel
+│       │   └── index.css              # Custom design system (white-minimalist theme)
+└── README.md
 ```
 
 ---
@@ -53,134 +63,149 @@ Smart Campus Management/
 
 ### 🔐 Module 1: Authentication & Role-Based Access Control (RBAC)
 
-- **Explanation**: Manages user onboardings, login authentications, token renewals, and permission security across three core roles: **Admin**, **Faculty**, and **Student**.
+- **Explanation**: Manages user onboarding, login, token renewal, and permission enforcement across six roles: **Admin**, **HOD**, **Teacher**, **Faculty**, **Student**, and **Staff**.
 - **How it Works**:
-  1. **Registration & Password Hashing**: Users register at `/api/auth/register`. Passwords are encrypted using `bcryptjs` before persisting in the `users` table.
-  2. **JWT Issuance**: Upon authentication (`/api/auth/login`), the server generates signed JWT Access Tokens and Refresh Tokens.
-  3. **Middleware Enforcement**: The `authMiddleware()` inspects incoming Bearer headers, decodes claims, and validates user roles (`admin`, `faculty`, `student`).
-  4. **Frontend Token Refresh**: The frontend Axios interceptor detects `401 Unauthorized` responses and automatically attempts token renewal via `/api/auth/refresh`.
-- **Department Flow**: Registration supports predefined departments plus an `Other` option. New department values are saved with the user and reused in the dropdown through `/api/auth/departments`.
-- **Database Schema**: `users` (`id`, `email`, `passwordHash`, `fullName`, `role`, `department`, `studentId`, `employeeId`).
+  1. **Registration & Password Hashing**: Users register via `/api/auth/register`. Passwords are hashed with `bcryptjs` (salt rounds: 10) before storage.
+  2. **JWT Issuance**: On login, the server returns a signed JWT access token and user profile.
+  3. **Approval Workflow**: Non-admin registrations create users with `isApproved: false`. Admins or HODs approve them before login is allowed.
+  4. **Middleware Enforcement**: `authMiddleware()` inspects `Authorization: Bearer <token>` headers, decodes claims, and validates role access.
+  5. **Frontend Token Refresh**: The Axios interceptor detects `401 Unauthorized` and automatically retries with renewed credentials.
+- **Database Tables**: `users` (`id`, `email`, `passwordHash`, `fullName`, `role`, `department`, `studentId`, `employeeId`, `isApproved`).
 - **API Endpoints**:
-  - `POST /api/auth/register` - User registration
-  - `POST /api/auth/login` - User login
-  - `POST /api/auth/refresh` - Refresh access token
-  - `GET /api/auth/me` - Fetch authenticated user profile
-  - `GET /api/auth/departments` - Fetch the available department list
+  - `POST /api/auth/register` — User registration
+  - `POST /api/auth/login` — Login & token issuance
+  - `POST /api/auth/refresh` — Renew access token
+  - `GET /api/auth/me` — Fetch authenticated user profile
+  - `GET /api/auth/departments` — List available departments
+  - `GET /api/auth/pending-users` — List unapproved users (Admin/HOD)
+  - `POST /api/auth/approve-user` — Approve or reject a user (Admin/HOD)
+  - `POST /api/auth/create-user` — Direct user creation (Admin/HOD)
+  - `POST /api/auth/import-students` — CSV bulk student import (Admin/HOD)
 
-### 🩺 API Status & Health
+### 🩺 API Health
 
-- `GET /` - Minimal API status response
-- `GET /api` - Minimal API status response
-- `GET /health` - Minimal API status response
-- `GET /api/health` - Dedicated health route response
+- `GET /api/health` — Server health check with system metadata
 
 ---
 
 ### 📚 Module 2: Academic & Curriculum Management
 
-- **Explanation**: Manages departmental course registries, section timetables, student enrollments, and exam grade reporting.
+- **Explanation**: Manages courses, section timetables, student enrollments, and exam grade reporting.
 - **How it Works**:
-  1. **Course Registry**: Admins and Faculty register courses with course codes, credit hours, and department details (`courses` table).
-  2. **Section Timetables**: Assigns faculty members to course sections along with classroom numbers, days of the week, and start/end times (`sections` & `timetables` tables).
-  3. **Student Enrollments**: Links students to course sections (`enrollments` table).
-  4. **Exams & Transcripts**: Faculty submit midterm/final exam scores (`exam_results` table). The system calculates letter grades and generates student transcripts.
-- **Database Schema**: `courses`, `sections`, `enrollments`, `timetables`, `exam_results`.
+  1. **Course Registry**: Admins/Faculty create courses with codes, credit hours, and department assignments.
+  2. **Section Timetables**: Faculty are assigned to course sections with room numbers, days, and times.
+  3. **Student Enrollments**: Students are linked to course sections.
+  4. **Exams & Grades**: Faculty submit scores; the system calculates letter grades and produces student transcripts.
+- **Database Tables**: `courses`, `sections`, `enrollments`, `timetables`, `exam_results`.
 - **API Endpoints**:
-  - `GET /api/academic/courses` - List courses
-  - `POST /api/academic/courses` - Create new course (Admin/Faculty)
-  - `GET /api/academic/timetable` - Get section timetable
-  - `POST /api/academic/results` - Publish exam results (Admin/Faculty)
-  - `GET /api/academic/results/me` - Get student grades (Student)
+  - `GET /api/academic/courses` — List courses
+  - `POST /api/academic/courses` — Create course (Admin/Faculty)
+  - `GET /api/academic/timetable` — Get section timetable
+  - `POST /api/academic/results` — Publish exam results (Admin/Faculty)
+  - `GET /api/academic/results/me` — Student grades
 
 ---
 
-### ⏱️ Module 3: Student Attendance Tracking System
+### ⏱️ Module 3: Student Attendance Tracking
 
-- **Explanation**: Provides dual-mode attendance tracking: manual roll-call for faculty and automated hardware RFID turnstile logging.
+- **Explanation**: Dual-mode attendance: manual faculty roll-call and automated hardware RFID webhook logging.
 - **How it Works**:
-  1. **Faculty Roll-Call**: Faculty select a section and log daily attendance statuses (`present`, `absent`, `late`, `excused`) via `/api/attendance/record`.
-  2. **Hardware RFID Integration**: IoT campus entry turnstiles and biometric scanners send badge scans to `/api/attendance/webhook/rfid`. The webhook maps the RFID ID to a student, identifies active class timetables, and logs attendance automatically.
-  3. **Metrics Calculation**: Computes real-time percentage summaries per course and flags low attendance.
-- **Database Schema**: `attendance` (`id`, `studentId`, `sectionId`, `date`, `status`, `recordedBy`).
+  1. **Faculty Roll-Call**: Faculty select a section and submit daily attendance (`present`, `absent`, `late`, `excused`).
+  2. **Hardware RFID Integration**: IoT campus turnstiles send badge scans to `/api/attendance/webhook/rfid`, automatically mapping to active timetable entries.
+  3. **Metrics**: Computes per-course percentage summaries and flags low attendance.
+- **Database Tables**: `attendance` (`id`, `studentId`, `sectionId`, `date`, `status`, `recordedBy`).
 - **API Endpoints**:
-  - `POST /api/attendance/record` - Faculty roll-call submission
-  - `POST /api/attendance/webhook/rfid` - Hardware RFID scanner webhook
-  - `GET /api/attendance/me` - Fetch student attendance logs
+  - `POST /api/attendance/record` — Faculty roll-call
+  - `POST /api/attendance/webhook/rfid` — RFID scanner webhook
+  - `GET /api/attendance/me` — Student attendance logs
 
 ---
 
 ### 💳 Module 4: Fee & Financial Operations
 
-- **Explanation**: Handles student fee billing, due date tracking, payment histories, and Razorpay online payment gateway integration.
+- **Explanation**: Handles student fee billing, due date tracking, payment history, and Razorpay online payment integration.
 - **How it Works**:
-  1. **Invoice Generation**: Admins issue fee invoices for tuition, hostel, or lab fees (`fees` table with status `pending`).
-  2. **Razorpay Payment Order**: When a student selects "Pay Online", the backend initializes a payment order via `/api/fees/razorpay/create-order`.
-  3. **Payment Verification**: Upon completion on the frontend, payment signatures are verified at `/api/fees/razorpay/verify`. Once verified, status switches to `paid` with `razorpayPaymentId` and `paidAt` timestamps.
-- **Database Schema**: `fees` (`id`, `studentId`, `title`, `amount`, `dueDate`, `status`, `razorpayOrderId`, `razorpayPaymentId`, `paidAt`).
+  1. **Invoice Generation**: Admins issue fee invoices (`pending` status).
+  2. **Razorpay Order**: When a student pays online, the backend creates a Razorpay payment order.
+  3. **Payment Verification**: Upon success, payment signatures are verified; status flips to `paid` with timestamps.
+- **Database Tables**: `fees` (`id`, `studentId`, `title`, `amount`, `dueDate`, `status`, `razorpayOrderId`, `razorpayPaymentId`, `paidAt`).
 - **API Endpoints**:
-  - `GET /api/fees/me` - View student fee invoices
-  - `POST /api/fees/invoice` - Create fee invoice (Admin)
-  - `POST /api/fees/razorpay/create-order` - Create Razorpay order
-  - `POST /api/fees/razorpay/verify` - Verify Razorpay payment signature
+  - `GET /api/fees/me` — View student invoices
+  - `POST /api/fees/invoice` — Create fee invoice (Admin)
+  - `POST /api/fees/razorpay/create-order` — Create Razorpay order
+  - `POST /api/fees/razorpay/verify` — Verify payment signature
 
 ---
 
 ### 🏢 Module 5: Hostel & Residential Management
 
-- **Explanation**: Controls hostel building inventory, room capacities, real-time room occupancies, and student room allocations.
+- **Explanation**: Controls hostel room inventory, real-time occupancy tracking, and student room allocations.
 - **How it Works**:
-  1. **Room Setup**: Admins define hostel blocks, room numbers, and room capacities (`hostel_rooms` table).
-  2. **Allocation Engine**: Admins assign students to available rooms (`hostel_allocations` table). Each assignment automatically increments `occupiedCount`.
-  3. **Capacity Guard**: System validates `occupiedCount < capacity` prior to confirming new room allocations to prevent overbooking.
-- **Database Schema**: `hostel_rooms`, `hostel_allocations`.
+  1. **Room Setup**: Admins define blocks, room numbers, and capacities.
+  2. **Allocation Engine**: Students are assigned to available rooms; `occupiedCount` auto-increments.
+  3. **Capacity Guard**: Validates `occupiedCount < capacity` before confirming allocations.
+- **Database Tables**: `hostel_rooms`, `hostel_allocations`.
 - **API Endpoints**:
-  - `GET /api/campus/hostel/rooms` - List hostel room status
-  - `POST /api/campus/hostel/allocate` - Allocate room to student (Admin)
+  - `GET /api/campus/hostel/rooms` — List hostel room status
+  - `POST /api/campus/hostel/allocate` — Allocate room (Admin)
 
 ---
 
-### 📖 Module 6: Digital Library Management System
+### 📖 Module 6: Digital Library Management
 
-- **Explanation**: Catalogs library books, tracks physical copy availability, and manages book issues/returns for campus users.
+- **Explanation**: Catalogs library books, tracks copy availability, and manages issue/return cycles.
 - **How it Works**:
-  1. **Cataloging**: Admins add books specifying title, author, ISBN, and total copies (`library_books` table).
-  2. **Issuing Books**: Staff issue books to students/faculty (`/api/campus/library/issue`). The system creates a `library_issues` record with a return due date and decrements `availableCopies`.
-  3. **Returns**: Upon return, `returnedAt` is timestamped and `availableCopies` increments.
-- **Database Schema**: `library_books`, `library_issues`.
+  1. **Cataloging**: Admins add books with title, author, ISBN, and copy counts.
+  2. **Issuing**: Staff issue books to users; `availableCopies` decrements and a due date is set.
+  3. **Returns**: `returnedAt` is stamped; `availableCopies` increments.
+- **Database Tables**: `library_books`, `library_issues`.
 - **API Endpoints**:
-  - `GET /api/campus/library/books` - Search library catalog
-  - `GET /api/campus/library/my-issues` - View personal issued books
-  - `POST /api/campus/library/issue` - Issue book (Admin/Faculty)
+  - `GET /api/campus/library/books` — Search catalog
+  - `GET /api/campus/library/my-issues` — View personal issued books
+  - `POST /api/campus/library/issue` — Issue book (Admin/Faculty)
 
 ---
 
 ### 🤖 Module 7: AI Campus Assistant (RAG & Vector Search)
 
-- **Explanation**: Virtual assistant enabling students and staff to query campus rules, course details, and timetables in natural language.
+- **Explanation**: Natural language virtual assistant for querying campus rules, course info, and timetables.
 - **How it Works**:
-  1. **Document Embedding**: Admins index policy documents (`/api/ai/index`). Texts are converted into 1536-dimensional vector embeddings stored in PostgreSQL using the `pgvector` custom column (`ai_embeddings` table).
-  2. **Cosine Similarity Search**: When a query hits `/api/ai/chat`, vector cosine similarity retrieves context chunks matching the query prompt.
-  3. **RAG Response**: Combines retrieved context chunks to generate an accurate answer for the user.
-- **Database Schema**: `ai_embeddings` (`id`, `sourceModule`, `sourceId`, `title`, `content`, `embedding` vector(1536)).
+  1. **Document Embedding**: Admins index policy documents; texts are embedded into vector representation stored in `ai_embeddings`.
+  2. **Cosine Similarity Search**: User queries hit `/api/ai/chat` — the system finds the most contextually similar stored chunks.
+  3. **RAG Response**: Retrieved context is used to compose an accurate, grounded answer.
+- **Database Tables**: `ai_embeddings` (`id`, `sourceModule`, `sourceId`, `title`, `content`, `embedding`).
 - **API Endpoints**:
-  - `POST /api/ai/chat` - Query AI campus assistant
-  - `POST /api/ai/index` - Index document into vector database (Admin)
+  - `POST /api/ai/chat` — Query the AI assistant
+  - `POST /api/ai/index` — Index a document (Admin)
 
 ---
 
 ### 📊 Module 8: Executive Analytics & Dropout Risk Engine
 
-- **Explanation**: Aggregates campus operations data to produce executive reports and detect students at risk of academic dropout.
+- **Explanation**: Aggregates campus data for executive dashboards and flags students at academic dropout risk.
 - **How it Works**:
-  1. **Attendance Trends**: Aggregates section roll-call logs to monitor attendance trends (`/api/analytics/attendance-trends`).
-  2. **Financial Telemetry**: Summarizes total paid vs. pending revenue metrics (`/api/analytics/fee-report`).
-  3. **Predictive Risk Detection**: Identifies students with low attendance (<75%) and low exam scores to generate risk flags for academic advisors (`/api/analytics/dropout-risk`).
-- **Database Schema**: Aggregates across `users`, `attendance`, `fees`, and `exam_results`.
+  1. **Attendance Trends**: Section roll-call aggregates produce trend reports.
+  2. **Financial Telemetry**: Summarises total paid vs. pending revenue.
+  3. **Predictive Risk**: Students with attendance <75% and/or low exam scores are flagged for advisors.
+- **Database Tables**: Aggregates from `users`, `attendance`, `fees`, `exam_results`.
 - **API Endpoints**:
-  - `GET /api/analytics/attendance-trends` - Attendance trend analytics (Admin/Faculty)
-  - `GET /api/analytics/fee-report` - Financial fee report (Admin)
-  - `GET /api/analytics/dropout-risk` - Academic dropout risk report (Admin/Faculty)
+  - `GET /api/analytics/attendance-trends` — Attendance analytics (Admin/Faculty)
+  - `GET /api/analytics/fee-report` — Financial report (Admin)
+  - `GET /api/analytics/dropout-risk` — Dropout risk report (Admin/Faculty)
+
+---
+
+### ⚙️ Module 9: Site Configuration & Branding (Admin Setup)
+
+- **Explanation**: Enables institution-specific branding, hero text, module toggles, and master passcode — applied globally to the public landing page without a deploy.
+- **How it Works**:
+  1. **First-Run Setup**: On fresh install, the admin setup wizard collects institution name, logo, color scheme, and enabled modules.
+  2. **Persisted Config**: A single row in `site_config` drives the public landing page and login portal branding.
+  3. **Live Updates**: Changes are reflected immediately across the platform.
+- **Database Tables**: `site_config` (`id`, `systemName`, `systemTagline`, `logoUrl`, `heroBadgeText`, `heroTitleMain`, `heroTitleHighlight`, `heroSubtitle`, `primaryColor`, `accentColor`, `fontFamily`, `masterPasscode`, `modulesJson`, `isConfigured`).
+- **API Endpoints**:
+  - `GET /api/site-config` — Fetch current branding config (public)
+  - `POST /api/site-config` — Create/update site config (Admin)
 
 ---
 
@@ -189,34 +214,29 @@ Smart Campus Management/
 ### 1. Prerequisites
 
 - **Node.js**: v18+ or v20+
-- **PostgreSQL**: v14+ with `pgvector` extension enabled
+- **PostgreSQL**: v14+
 
-### 2. Environment Setup
+### 2. Clone the Repository
 
-Create `.env` inside `smart-campus/backend/` from the provided template:
+```bash
+git clone <your-repo-url>
+cd "Smart Campus Management"
+```
+
+### 3. Backend Environment Setup
+
+Create `.env` inside `smart-campus/backend/`:
 
 ```env
 PORT=3000
-DATABASE_URL=postgres://postgres:admin1234@localhost:5432/svcet_db
-JWT_SECRET=super_secret_jwt_key
+DATABASE_URL=postgres://postgres:yourpassword@localhost:5432/svcet_db
+JWT_SECRET=your_super_secret_jwt_key
 RAZORPAY_KEY_ID=your_razorpay_key_id
 RAZORPAY_KEY_SECRET=your_razorpay_key_secret
 OPENAI_API_KEY=your_openai_api_key
 ```
 
-Or copy `smart-campus/backend/.env.example` and update the values.
-
-### 3. Start PostgreSQL locally
-
-Install and start PostgreSQL on your machine, then create the database and enable the `pgvector` extension.
-
-```sql
-CREATE DATABASE svcet_db;
-\c svcet_db
-CREATE EXTENSION IF NOT EXISTS vector;
-```
-
-If you are on Windows, you can run those commands from `psql` after installing PostgreSQL and `pgvector`.
+### 4. Frontend Environment Setup
 
 Create `.env` inside `smart-campus/frontend/`:
 
@@ -224,30 +244,98 @@ Create `.env` inside `smart-campus/frontend/`:
 VITE_API_URL=http://localhost:3000/api
 ```
 
-### 4. Run Development Commands
+### 5. Database Setup
 
-```Shell
-# Install backend dependencies & push database schema
+Create the PostgreSQL database:
+
+```sql
+CREATE DATABASE svcet_db;
+```
+
+### 6. Install Dependencies & Run Migrations
+
+```bash
+# Backend
 cd smart-campus/backend
 npm install
+
+# Generate migration files from schema (only needed after schema changes)
+npm run db:generate
+
+# Apply migrations to the database
 npm run db:migrate
 
-# Install frontend dependencies
+# Frontend
 cd ../frontend
 npm install
+```
 
-# Start Backend API (http://localhost:3000)
-cd ../backend
+### 7. Start Development Servers
+
+```bash
+# Terminal 1 — Backend API (http://localhost:3000)
+cd smart-campus/backend
 npm run dev
 
-# Start Frontend Client (http://localhost:5173)
-cd ../frontend
+# Terminal 2 — Frontend Client (http://localhost:5173)
+cd smart-campus/frontend
 npm run dev
 ```
 
-### 5. Running Backend Tests
+---
+
+## 🗄️ Database CLI Commands
+
+All commands run from `smart-campus/backend/`:
+
+| Command | Description | Output |
+| :--- | :--- | :--- |
+| `npm run db:generate` | Generate new SQL migration from `schema.ts` changes | `✅ Schema generation successful!` |
+| `npm run db:migrate` | Apply pending migrations to the database | `✅ Database migration successful!` |
+| `npm run db:push` | Push schema to the database (uses migrations) | `✅ Database schema push successful!` |
+| `npm run db:studio` | Open Drizzle Studio GUI for the database | Opens browser UI |
+| `npm run db:clear` | **Danger** — truncate all tables (institutions, users & module data) | `✅ Database cleared successfully!` |
+
+> **Note**: `db:push` and `db:migrate` both use the safe Drizzle migration runner (`run_migrations.ts`) — not `drizzle-kit push` — to prevent PostgreSQL primary key constraint conflicts on existing databases.
+
+---
+
+## 🧪 Running Tests
 
 ```bash
 cd smart-campus/backend
 npm test
 ```
+
+**Expected output:**
+```
+Test Files  6 passed (6)
+     Tests  30 passed (30)
+```
+
+Test coverage includes:
+- `src/tests/auth.test.ts` — JWT signing, bcrypt hashing, role-based approval logic (4 tests)
+- `src/tests/attendance.test.ts` — Attendance status validation (3 tests)
+- `src/tests/fees.test.ts` — Fee status transitions (2 tests)
+- `tests/auth.test.ts` — Auth & health route integration tests (6 tests)
+- `tests/all_modules.test.ts` — End-to-end module suite covering login, registration, HOD workflows, CSV bulk import (9 tests)
+- `tests/multi_tenancy.test.ts` — Tenant isolation, shared-email registration, site-config passcode security (6 tests)
+
+> **Note**: Two `multi_tenancy.test.ts` cases expect a configured site whose master passcode is `12345`. On a freshly cleared database, complete the `/admin` setup wizard with that passcode before running the full suite.
+
+---
+
+## 🔑 First-Run Access
+
+Migrations create the schema only — no user accounts are auto-seeded. To get started:
+
+1. Run `npm run db:migrate` to create all tables.
+2. Open the portal (`/login` on the frontend) and **register as Admin** — the first admin of an institution is auto-approved; every other role stays `isApproved: false` until an Admin or HOD approves them.
+3. Visit `/admin` to complete the institution setup wizard (name, logo, theme colors, and master passcode).
+
+Legacy demo accounts from earlier builds (valid only if created manually):
+
+| Role | Email | Password |
+| :--- | :--- | :--- |
+| Admin | `admin@smartcampus.edu` | `admin123` |
+| Student | `student@smartcampus.edu` | `student123` |

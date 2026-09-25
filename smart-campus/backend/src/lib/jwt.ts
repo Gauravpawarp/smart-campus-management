@@ -8,6 +8,8 @@ export interface TokenPayload {
   email: string;
   role: 'admin' | 'hod' | 'teacher' | 'faculty' | 'student' | 'staff';
   department?: string | null;
+  institutionId?: string | null;
+  instituteCode?: string | null;
 }
 
 export function generateAccessToken(payload: TokenPayload): string {

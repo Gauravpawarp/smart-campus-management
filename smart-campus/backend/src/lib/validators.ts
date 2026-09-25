@@ -9,6 +9,8 @@ export const registerSchema = z.object({
   department: z.string().optional(),
   studentId: z.string().optional(),
   employeeId: z.string().optional(),
+  instituteCode: z.string().optional(),
+  institutionId: z.string().uuid().optional(),
 });
 
 export const bulkImportStudentsSchema = z.object({
@@ -26,6 +28,8 @@ export const bulkImportStudentsSchema = z.object({
 export const loginSchema = z.object({
   email: z.string().email('Invalid email address format'),
   password: z.string().min(1, 'Password is required'),
+  instituteCode: z.string().optional(),
+  institutionId: z.string().uuid().optional(),
 });
 
 export const refreshTokenSchema = z.object({

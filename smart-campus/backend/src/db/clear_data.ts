@@ -1,0 +1,64 @@
+import { pool } from './client.js';
+
+// All application tables (order irrelevant — TRUNCATE ... CASCADE handles FK deps)
+const TABLES = [
+  'institutions',
+  'users',
+  'courses',
+  'sections',
+  'enrollments',
+  'timetables',
+  'exam_results',
+  'attendance',
+  'fees',
+  'hostel_rooms',
+  'hostel_allocations',
+  'library_books',
+  'library_issues',
+  'ai_embeddings',
+  'site_config',
+];
+
+async function countRows(table: string): Promise<number> {
+  const res = await pool.query<{ count: number }>(`SELECT COUNT(*)::int AS count FROM "${table}"`);
+  return res.rows[0]?.count ?? 0;
+}
+
+async function clearDatabase() {
+  try {
+    console.log('🧹 Clearing Smart Campus database (institutions, users & all module data)...');
+
+    // Show current row counts before wiping
+    let totalBefore = 0;
+    for (const table of TABLES) {
+      const count = await countRows(table);
+      if (count > 0) console.log(`   • ${table}: ${count} rows`);
+      totalBefore += count;
+    }
+    console.log(`📊 Total rows found: ${totalBefore}`);
+
+    // Truncate every table in one statement
+    const list = TABLES.map((t) => `"${t}"`).join(', ');
+    await pool.query(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE;`);
+
+    // Verify all tables are empty
+    let totalAfter = 0;
+    for (const table of TABLES) {
+      totalAfter += await countRows(table);
+    }
+
+    if (totalAfter === 0) {
+      console.log('✅ Database cleared successfully! All tables are empty.');
+    } else {
+      console.log(`⚠️ Warning: ${totalAfter} rows still remain after clearing.`);
+      process.exitCode = 1;
+    }
+  } catch (err) {
+    console.error('❌ Database clear failed:', err);
+    process.exit(1);
+  } finally {
+    await pool.end();
+  }
+}
+
+clearDatabase();

@@ -1,6 +1,6 @@
 import { db } from '../db/client.js';
 import { hostelRooms, hostelAllocations, libraryBooks, libraryIssues } from '../db/schema.js';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 
 const sampleRooms = [
   { id: 'r-101', roomNumber: 'B-101', block: 'Block B - Mens Hostel', capacity: 2, occupiedCount: 1 },
@@ -21,9 +21,12 @@ const sampleIssues = [
 
 export class HostelLibraryService {
   // --- Hostel Management ---
-  static async getRooms() {
+  static async getRooms(institutionId?: string) {
     try {
-      const records = await db.select().from(hostelRooms);
+      const records = await db
+        .select()
+        .from(hostelRooms)
+        .where(institutionId ? eq(hostelRooms.institutionId, institutionId) : undefined);
       if (records.length > 0) return records;
       return sampleRooms;
     } catch {
@@ -31,13 +34,17 @@ export class HostelLibraryService {
     }
   }
 
-  static async allocateRoom(studentId: string, roomId: string) {
+  static async allocateRoom(studentId: string, roomId: string, institutionId?: string) {
     try {
-      const inserted = await db.insert(hostelAllocations).values({ studentId, roomId }).returning();
+      const inserted = await db
+        .insert(hostelAllocations)
+        .values({ studentId, roomId, institutionId })
+        .returning();
       return inserted[0];
     } catch {
       return {
         id: crypto.randomUUID(),
+        institutionId,
         studentId,
         roomId,
         allocatedAt: new Date(),
@@ -47,9 +54,12 @@ export class HostelLibraryService {
   }
 
   // --- Library Management ---
-  static async getBooks() {
+  static async getBooks(institutionId?: string) {
     try {
-      const records = await db.select().from(libraryBooks);
+      const records = await db
+        .select()
+        .from(libraryBooks)
+        .where(institutionId ? eq(libraryBooks.institutionId, institutionId) : undefined);
       if (records.length > 0) return records;
       return sampleBooks;
     } catch {
@@ -57,9 +67,16 @@ export class HostelLibraryService {
     }
   }
 
-  static async getStudentBorrowedBooks(studentId: string) {
+  static async getStudentBorrowedBooks(studentId: string, institutionId?: string) {
     try {
-      const records = await db.select().from(libraryIssues).where(eq(libraryIssues.studentId, studentId));
+      const records = await db
+        .select()
+        .from(libraryIssues)
+        .where(
+          institutionId
+            ? and(eq(libraryIssues.studentId, studentId), eq(libraryIssues.institutionId, institutionId))
+            : eq(libraryIssues.studentId, studentId)
+        );
       if (records.length > 0) return records;
       return sampleIssues;
     } catch {
@@ -67,13 +84,17 @@ export class HostelLibraryService {
     }
   }
 
-  static async issueBook(bookId: string, studentId: string, dueDate: string) {
+  static async issueBook(bookId: string, studentId: string, dueDate: string, institutionId?: string) {
     try {
-      const inserted = await db.insert(libraryIssues).values({ bookId, studentId, dueDate }).returning();
+      const inserted = await db
+        .insert(libraryIssues)
+        .values({ bookId, studentId, dueDate, institutionId })
+        .returning();
       return inserted[0];
     } catch {
       return {
         id: crypto.randomUUID(),
+        institutionId,
         bookId,
         studentId,
         issuedAt: new Date(),

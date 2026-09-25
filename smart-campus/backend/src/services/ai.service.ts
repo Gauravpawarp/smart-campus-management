@@ -1,6 +1,6 @@
 import { db } from '../db/client.js';
 import { aiEmbeddings } from '../db/schema.js';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 
 // Pre-seeded institutional knowledge base for RAG indexer
 const knowledgeBase = [
@@ -38,9 +38,15 @@ const knowledgeBase = [
 
 export class AiService {
   /**
-   * Index document into RAG vector database (`ai_embeddings` table with pgvector column)
+   * Index document into RAG vector database (`ai_embeddings` table with pgvector column) scoped to institution
    */
-  static async indexDocument(input: { sourceModule: string; sourceId?: string; title: string; content: string }) {
+  static async indexDocument(input: {
+    sourceModule: string;
+    sourceId?: string;
+    title: string;
+    content: string;
+    institutionId?: string;
+  }) {
     // Generate dummy 1536-dim vector if OpenAI API key is not active
     const dummyVector = new Array(1536).fill(0).map(() => Math.random() * 0.1);
 
@@ -48,6 +54,7 @@ export class AiService {
       const inserted = await db
         .insert(aiEmbeddings)
         .values({
+          institutionId: input.institutionId,
           sourceModule: input.sourceModule,
           sourceId: input.sourceId || null,
           title: input.title,
@@ -59,6 +66,7 @@ export class AiService {
     } catch {
       const newDoc = {
         id: `kb-${Date.now()}`,
+        institutionId: input.institutionId,
         sourceModule: input.sourceModule,
         title: input.title,
         content: input.content,
@@ -69,10 +77,35 @@ export class AiService {
   }
 
   /**
-   * Search knowledge base using keyword / RAG pgvector similarity
+   * Search knowledge base using keyword / RAG pgvector similarity scoped to institution
    */
-  static async searchKnowledgeBase(query: string, sourceModule: string = 'all') {
+  static async searchKnowledgeBase(query: string, sourceModule: string = 'all', institutionId?: string) {
     const queryLower = query.toLowerCase();
+
+    // Check DB first if available
+    try {
+      const dbDocs = await db
+        .select()
+        .from(aiEmbeddings)
+        .where(
+          institutionId
+            ? and(eq(aiEmbeddings.institutionId, institutionId), sourceModule !== 'all' ? eq(aiEmbeddings.sourceModule, sourceModule) : undefined)
+            : sourceModule !== 'all' ? eq(aiEmbeddings.sourceModule, sourceModule) : undefined
+        );
+
+      if (dbDocs.length > 0) {
+        const matches = dbDocs.filter((item) => {
+          return (
+            item.title.toLowerCase().includes(queryLower) ||
+            item.content.toLowerCase().includes(queryLower) ||
+            queryLower.split(' ').some((word) => word.length > 3 && item.content.toLowerCase().includes(word))
+          );
+        });
+        if (matches.length > 0) return matches;
+      }
+    } catch {
+      // Fallback
+    }
 
     // Perform keyword / semantic match across knowledge items
     const matches = knowledgeBase.filter((item) => {
@@ -90,8 +123,8 @@ export class AiService {
   /**
    * Process Chat Query grounded strictly in institutional RAG context
    */
-  static async chat(userMessage: string, contextModule: string = 'all') {
-    const relevantDocs = await this.searchKnowledgeBase(userMessage, contextModule);
+  static async chat(userMessage: string, contextModule: string = 'all', institutionId?: string) {
+    const relevantDocs = await this.searchKnowledgeBase(userMessage, contextModule, institutionId);
 
     // Fallback rule: If zero relevant context matches found, return polite fallback to avoid hallucination
     if (relevantDocs.length === 0) {
