@@ -14,7 +14,7 @@ An end-to-end, enterprise-grade campus management platform built with **React**,
 | **Backend Server** | Hono.js, Node.js | Ultra-fast TypeScript web API framework |
 | **Database & ORM** | PostgreSQL, Drizzle ORM | Type-safe schema, migrations, and query builder |
 | **Validation & Auth** | Zod, JWT, bcryptjs | Schema validation, password hashing, signed JWTs |
-| **Testing** | Vitest | Backend unit and integration test runner (24 tests) |
+| **Testing** | Vitest | Backend unit and integration test runner (30 tests) |
 | **Dev Tools** | tsx, drizzle-kit, cross-env | Live reload, migration CLI, env var portability |
 
 ---
@@ -23,7 +23,6 @@ An end-to-end, enterprise-grade campus management platform built with **React**,
 
 ```text
 Smart Campus Management/
-├── changelogs/                        # Daily developer change logs
 ├── smart-campus/
 │   ├── backend/
 │   │   ├── src/
@@ -32,27 +31,28 @@ Smart Campus Management/
 │   │   │   ├── controllers/           # Request controllers for all modules
 │   │   │   ├── db/
 │   │   │   │   ├── client.ts          # PostgreSQL pool connection & Drizzle client
-│   │   │   │   ├── schema.ts          # All 14 table definitions & pgvector custom types
+│   │   │   │   ├── schema.ts          # All 15 table definitions & pgvector custom types
 │   │   │   │   ├── generate.ts        # Wrapper script: drizzle-kit generate with error handling
 │   │   │   │   ├── run_migrations.ts  # Migration runner (used by db:migrate & db:push)
+│   │   │   │   ├── clear_data.ts      # Destructive wipe of all tables (used by db:clear)
 │   │   │   │   └── migrations/        # Auto-generated SQL migration files
 │   │   │   ├── middleware/            # JWT auth & global error middleware
 │   │   │   ├── routes/                # Module API route definitions (9 route files)
 │   │   │   ├── services/              # Business logic & database operations
 │   │   │   └── tests/                 # Unit tests (auth, attendance, fees)
-│   │   ├── tests/                     # Integration tests (auth, all_modules)
+│   │   ├── tests/                     # Integration tests (auth, all_modules, multi_tenancy)
 │   │   ├── drizzle.config.ts          # Drizzle Kit configuration
 │   │   └── package.json
 │   └── frontend/
 │       ├── src/
 │       │   ├── api/                   # Axios client with JWT auto-refresh
-│       │   ├── components/            # UI components (Navbar, AiChatWidget)
-│       │   ├── context/               # AuthContext state management
+│       │   ├── components/            # Navbar, AiChatWidget, landing/ sections, ui/ effects
+│       │   ├── context/               # AuthContext & SiteConfigContext state management
 │       │   ├── pages/
 │       │   │   ├── LandingPage.tsx    # Configurable public landing page
 │       │   │   ├── LoginPage.tsx      # Portal login
-│       │   │   ├── DashboardPage.tsx  # Role-based dashboard (Admin/HOD/Teacher/Student)
-│       │   │   └── DevAdminPage.tsx   # Developer admin setup panel
+│       │   │   ├── DashboardPage.tsx  # Role-based dashboard (all six roles)
+│       │   │   └── DevAdminPage.tsx   # Institution setup & branding admin panel
 │       │   └── index.css              # Custom design system (white-minimalist theme)
 └── README.md
 ```
@@ -67,17 +67,20 @@ Smart Campus Management/
 - **How it Works**:
   1. **Registration & Password Hashing**: Users register via `/api/auth/register`. Passwords are hashed with `bcryptjs` (salt rounds: 10) before storage.
   2. **JWT Issuance**: On login, the server returns a signed JWT access token and user profile.
-  3. **Approval Workflow**: Non-admin registrations create users with `isApproved: false`. Admins approve them before login is allowed.
+  3. **Approval Workflow**: Non-admin registrations create users with `isApproved: false`. Admins or HODs approve them before login is allowed.
   4. **Middleware Enforcement**: `authMiddleware()` inspects `Authorization: Bearer <token>` headers, decodes claims, and validates role access.
   5. **Frontend Token Refresh**: The Axios interceptor detects `401 Unauthorized` and automatically retries with renewed credentials.
 - **Database Tables**: `users` (`id`, `email`, `passwordHash`, `fullName`, `role`, `department`, `studentId`, `employeeId`, `isApproved`).
 - **API Endpoints**:
   - `POST /api/auth/register` — User registration
   - `POST /api/auth/login` — Login & token issuance
+  - `POST /api/auth/refresh` — Renew access token
   - `GET /api/auth/me` — Fetch authenticated user profile
   - `GET /api/auth/departments` — List available departments
-  - `GET /api/auth/pending-approvals` — List unapproved users (Admin)
-  - `POST /api/auth/approve/:id` — Approve user (Admin)
+  - `GET /api/auth/pending-users` — List unapproved users (Admin/HOD)
+  - `POST /api/auth/approve-user` — Approve or reject a user (Admin/HOD)
+  - `POST /api/auth/create-user` — Direct user creation (Admin/HOD)
+  - `POST /api/auth/import-students` — CSV bulk student import (Admin/HOD)
 
 ### 🩺 API Health
 
@@ -226,7 +229,7 @@ Create `.env` inside `smart-campus/backend/`:
 
 ```env
 PORT=3000
-DATABASE_URL=postgres://postgres:yourpassword@localhost:5432/smart_campus
+DATABASE_URL=postgres://postgres:yourpassword@localhost:5432/svcet_db
 JWT_SECRET=your_super_secret_jwt_key
 RAZORPAY_KEY_ID=your_razorpay_key_id
 RAZORPAY_KEY_SECRET=your_razorpay_key_secret
@@ -246,7 +249,7 @@ VITE_API_URL=http://localhost:3000/api
 Create the PostgreSQL database:
 
 ```sql
-CREATE DATABASE smart_campus;
+CREATE DATABASE svcet_db;
 ```
 
 ### 6. Install Dependencies & Run Migrations
@@ -291,6 +294,7 @@ All commands run from `smart-campus/backend/`:
 | `npm run db:migrate` | Apply pending migrations to the database | `✅ Database migration successful!` |
 | `npm run db:push` | Push schema to the database (uses migrations) | `✅ Database schema push successful!` |
 | `npm run db:studio` | Open Drizzle Studio GUI for the database | Opens browser UI |
+| `npm run db:clear` | **Danger** — truncate all tables (institutions, users & module data) | `✅ Database cleared successfully!` |
 
 > **Note**: `db:push` and `db:migrate` both use the safe Drizzle migration runner (`run_migrations.ts`) — not `drizzle-kit push` — to prevent PostgreSQL primary key constraint conflicts on existing databases.
 
@@ -305,8 +309,8 @@ npm test
 
 **Expected output:**
 ```
-Test Files  5 passed (5)
-     Tests  24 passed (24)
+Test Files  6 passed (6)
+     Tests  30 passed (30)
 ```
 
 Test coverage includes:
@@ -315,20 +319,23 @@ Test coverage includes:
 - `src/tests/fees.test.ts` — Fee status transitions (2 tests)
 - `tests/auth.test.ts` — Auth & health route integration tests (6 tests)
 - `tests/all_modules.test.ts` — End-to-end module suite covering login, registration, HOD workflows, CSV bulk import (9 tests)
+- `tests/multi_tenancy.test.ts` — Tenant isolation, shared-email registration, site-config passcode security (6 tests)
+
+> **Note**: Two `multi_tenancy.test.ts` cases expect a configured site whose master passcode is `12345`. On a freshly cleared database, complete the `/admin` setup wizard with that passcode before running the full suite.
 
 ---
 
-## 🔑 Default Seed Credentials
+## 🔑 First-Run Access
 
-After first migration, the database is seeded with:
+Migrations create the schema only — no user accounts are auto-seeded. To get started:
+
+1. Run `npm run db:migrate` to create all tables.
+2. Open the portal (`/login` on the frontend) and **register as Admin** — the first admin of an institution is auto-approved; every other role stays `isApproved: false` until an Admin or HOD approves them.
+3. Visit `/admin` to complete the institution setup wizard (name, logo, theme colors, and master passcode).
+
+Legacy demo accounts from earlier builds (valid only if created manually):
 
 | Role | Email | Password |
 | :--- | :--- | :--- |
 | Admin | `admin@smartcampus.edu` | `admin123` |
 | Student | `student@smartcampus.edu` | `student123` |
-
----
-
-## 📄 Changelog
-
-Daily architectural change logs are maintained in [`changelogs/`](./changelogs/).

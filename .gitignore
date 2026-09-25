@@ -11,8 +11,12 @@ coverage/
 .vscode/
 AGENTS.md
 .agents/
+.qoder/
 changelogs/
 *.changelogs/
+
+# Local credentials reference (never commit or push)
+credentials.txt
 
 # Logs
 logs

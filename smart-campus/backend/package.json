@@ -12,6 +12,7 @@
     "db:migrate": "tsx src/db/run_migrations.ts",
     "db:push": "cross-env DB_MODE=push tsx src/db/run_migrations.ts",
     "db:studio": "drizzle-kit studio",
+    "db:clear": "tsx src/db/clear_data.ts",
     "test": "vitest run"
   },
   "dependencies": {
