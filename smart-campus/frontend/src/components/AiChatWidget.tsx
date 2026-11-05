@@ -65,7 +65,7 @@ export const AiChatWidget: React.FC = () => {
             display: 'flex',
             alignItems: 'center',
             gap: '10px',
-            boxShadow: '0 10px 30px rgba(99, 102, 241, 0.45)',
+            boxShadow: '0 4px 14px rgba(37, 99, 235, 0.25)',
           }}
         >
           <Bot size={22} color="#ffffff" />
@@ -80,15 +80,16 @@ export const AiChatWidget: React.FC = () => {
             display: 'flex',
             flexDirection: 'column',
             overflow: 'hidden',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.7), 0 0 25px rgba(99, 102, 241, 0.3)',
-            borderColor: 'rgba(99, 102, 241, 0.3)',
+            background: '#ffffff',
+            boxShadow: '0 12px 30px rgba(0, 0, 0, 0.12)',
+            borderColor: '#e2e8f0',
           }}
         >
           {/* Header */}
           <div
             style={{
               padding: '18px 20px',
-              background: 'linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%)',
+              background: 'linear-gradient(135deg, #1e40af 0%, #2563eb 100%)',
               display: 'flex',
               justifyContent: 'space-between',
               alignItems: 'center',
@@ -123,7 +124,7 @@ export const AiChatWidget: React.FC = () => {
               display: 'flex',
               flexDirection: 'column',
               gap: '14px',
-              background: 'rgba(15, 22, 41, 0.4)',
+              background: '#f8fafc',
             }}
           >
             {messages.map((m, idx) => (
@@ -132,27 +133,27 @@ export const AiChatWidget: React.FC = () => {
                 style={{
                   alignSelf: m.role === 'user' ? 'flex-end' : 'flex-start',
                   maxWidth: '85%',
-                  background: m.role === 'user' ? 'linear-gradient(135deg, #6366f1, #4f46e5)' : m.fallback ? 'rgba(244, 63, 94, 0.12)' : 'rgba(30, 41, 67, 0.85)',
-                  border: m.fallback ? '1px solid rgba(244, 63, 94, 0.3)' : '1px solid var(--border)',
-                  color: '#ffffff',
+                  background: m.role === 'user' ? 'linear-gradient(135deg, #2563eb, #1d4ed8)' : m.fallback ? '#fef2f2' : '#ffffff',
+                  border: m.fallback ? '1px solid #fecdd3' : '1px solid #e2e8f0',
+                  color: m.role === 'user' ? '#ffffff' : m.fallback ? '#9f1239' : '#0f172a',
                   padding: '12px 16px',
                   borderRadius: m.role === 'user' ? '16px 16px 4px 16px' : '16px 16px 16px 4px',
                   fontSize: '13px',
                   lineHeight: '1.5',
-                  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.15)',
+                  boxShadow: '0 2px 4px rgba(0, 0, 0, 0.04)',
                 }}
               >
                 <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{m.text}</p>
                 
                 {m.fallback && (
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px', paddingTop: '6px', borderTop: '1px solid rgba(244, 63, 94, 0.2)', fontSize: '11px', color: '#fb7185', fontWeight: '600' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '8px', paddingTop: '6px', borderTop: '1px solid #fecdd3', fontSize: '11px', color: '#9f1239', fontWeight: '600' }}>
                     <ShieldAlert size={13} />
                     <span>Low Confidence Fallback Triggered</span>
                   </div>
                 )}
                 
                 {m.groundedIn && m.groundedIn.length > 0 && (
-                  <div style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px solid rgba(255, 255, 255, 0.08)', fontSize: '10px', color: 'var(--accent-cyan)' }}>
+                  <div style={{ marginTop: '8px', paddingTop: '6px', borderTop: '1px solid #e2e8f0', fontSize: '10px', color: '#0284c7' }}>
                     <span>📍 Grounded Source: {m.groundedIn[0].title}</span>
                   </div>
                 )}
@@ -160,14 +161,14 @@ export const AiChatWidget: React.FC = () => {
             ))}
             
             {loading && (
-              <div style={{ alignSelf: 'flex-start', color: 'var(--text-secondary)', fontSize: '12px', background: 'rgba(30, 41, 67, 0.6)', padding: '10px 14px', borderRadius: '12px', border: '1px solid var(--border)' }}>
+              <div style={{ alignSelf: 'flex-start', color: '#475569', fontSize: '12px', background: '#ffffff', padding: '10px 14px', borderRadius: '12px', border: '1px solid #e2e8f0' }}>
                 🔍 Querying pgvector knowledge base...
               </div>
             )}
           </div>
 
           {/* Quick Prompts */}
-          <div style={{ padding: '10px 16px', background: 'rgba(9, 13, 22, 0.8)', borderTop: '1px solid var(--border)', display: 'flex', gap: '6px', overflowX: 'auto' }}>
+          <div style={{ padding: '10px 16px', background: '#ffffff', borderTop: '1px solid #e2e8f0', display: 'flex', gap: '6px', overflowX: 'auto' }}>
             <button
               onClick={() => setInput('What is the attendance criteria policy?')}
               className="btn-secondary"
@@ -192,7 +193,7 @@ export const AiChatWidget: React.FC = () => {
           </div>
 
           {/* Input Form */}
-          <form onSubmit={handleSend} style={{ padding: '12px 16px', background: 'rgba(15, 22, 41, 0.95)', borderTop: '1px solid var(--border)', display: 'flex', gap: '8px' }}>
+          <form onSubmit={handleSend} style={{ padding: '12px 16px', background: '#ffffff', borderTop: '1px solid #e2e8f0', display: 'flex', gap: '8px' }}>
             <input
               type="text"
               className="input-field"

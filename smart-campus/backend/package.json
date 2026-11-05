@@ -8,10 +8,11 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/index.js",
-    "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate",
-    "db:push": "drizzle-kit push",
+    "db:generate": "tsx src/db/generate.ts",
+    "db:migrate": "tsx src/db/run_migrations.ts",
+    "db:push": "cross-env DB_MODE=push tsx src/db/run_migrations.ts",
     "db:studio": "drizzle-kit studio",
+    "db:clear": "tsx src/db/clear_data.ts",
     "test": "vitest run"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "@types/jsonwebtoken": "^9.0.9",
     "@types/node": "^22.13.1",
     "@types/pg": "^8.11.11",
+    "cross-env": "^10.1.0",
     "drizzle-kit": "^0.30.4",
     "tsx": "^4.19.2",
     "typescript": "^5.7.3",

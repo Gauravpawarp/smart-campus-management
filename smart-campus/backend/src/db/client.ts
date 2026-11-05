@@ -7,7 +7,7 @@ dotenv.config();
 
 const { Pool } = pg;
 
-const connectionString = process.env.DATABASE_URL || 'postgres://postgres:postgres@localhost:5432/smart_campus';
+const connectionString = process.env.DATABASE_URL;
 
 export const pool = new Pool({
   connectionString,

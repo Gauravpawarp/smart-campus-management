@@ -12,7 +12,8 @@ export class AttendanceController {
       validated.sectionId,
       validated.date,
       validated.records,
-      userPayload.userId
+      userPayload.userId,
+      userPayload.institutionId
     );
     return c.json({ message: 'Attendance recorded successfully', count: result.length, records: result }, 201);
   }
@@ -30,7 +31,7 @@ export class AttendanceController {
 
   static async getStudentAttendance(c: Context) {
     const userPayload = c.get('user');
-    const data = await AttendanceService.getStudentAttendance(userPayload.userId);
+    const data = await AttendanceService.getStudentAttendance(userPayload.userId, userPayload.institutionId);
     return c.json(data, 200);
   }
 }

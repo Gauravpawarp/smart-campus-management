@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import { app } from '../src/app.js';
+import { db } from '../src/db/client.js';
+import { users } from '../src/db/schema.js';
+import { eq } from 'drizzle-orm';
 
 describe('Auth & Health Routes Integration Tests', () => {
   it('GET /api/health - should return 200 OK with system metadata', async () => {
@@ -10,13 +13,32 @@ describe('Auth & Health Routes Integration Tests', () => {
     expect(body.system).toContain('Smart Campus Management System');
   });
 
-  it('POST /api/auth/login - should authenticate seed admin user', async () => {
+  it('POST /api/auth/login - should authenticate admin user after registration', async () => {
+    const adminEmail = `admin_test_${Date.now()}@smartcampus.edu`;
+    try {
+      await db.delete(users).where(eq(users.role, 'admin'));
+    } catch {}
+
+    // 1. Register admin
+    const regRes = await app.request('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: adminEmail,
+        password: 'adminpassword123',
+        fullName: 'Admin Test',
+        role: 'admin',
+      }),
+    });
+    expect(regRes.status).toBe(201);
+
+    // 2. Login admin
     const res = await app.request('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: 'admin@smartcampus.edu',
-        password: 'admin123',
+        email: adminEmail,
+        password: 'adminpassword123',
       }),
     });
 
@@ -63,16 +85,19 @@ describe('Auth & Health Routes Integration Tests', () => {
   });
 
   it('GET /api/auth/me - should return user profile with valid Bearer token', async () => {
-    // 1. Login to get token
-    const loginRes = await app.request('/api/auth/login', {
+    const studentEmail = `student_me_${Date.now()}@smartcampus.edu`;
+    // 1. Register student
+    const regRes = await app.request('/api/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: 'student@smartcampus.edu',
-        password: 'student123',
+        email: studentEmail,
+        password: 'password123',
+        fullName: 'Student Me Test',
+        role: 'student',
       }),
     });
-    const { accessToken } = (await loginRes.json()) as any;
+    const { accessToken } = (await regRes.json()) as any;
 
     // 2. Fetch /me with token
     const meRes = await app.request('/api/auth/me', {
@@ -82,7 +107,7 @@ describe('Auth & Health Routes Integration Tests', () => {
 
     expect(meRes.status).toBe(200);
     const meBody = (await meRes.json()) as any;
-    expect(meBody.user.email).toBe('student@smartcampus.edu');
+    expect(meBody.user.email).toBe(studentEmail);
     expect(meBody.user.role).toBe('student');
   });
 

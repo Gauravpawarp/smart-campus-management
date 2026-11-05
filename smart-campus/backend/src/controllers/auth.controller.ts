@@ -4,7 +4,8 @@ import { registerSchema, loginSchema, refreshTokenSchema, bulkImportStudentsSche
 
 export class AuthController {
   static async departments(c: Context) {
-    const departments = await AuthService.getDepartments();
+    const userPayload = c.get('user');
+    const departments = await AuthService.getDepartments(userPayload?.institutionId);
     return c.json({ departments }, 200);
   }
 
@@ -67,17 +68,19 @@ export class AuthController {
   }
 
   static async getPendingUsers(c: Context) {
-    const pendingUsers = await AuthService.getPendingUsers();
+    const userPayload = c.get('user');
+    const pendingUsers = await AuthService.getPendingUsers(userPayload?.institutionId);
     return c.json({ pendingUsers }, 200);
   }
 
   static async approveUser(c: Context) {
+    const userPayload = c.get('user');
     const body = await c.req.json();
     const { userId, action } = body;
     if (!userId || !['approve', 'reject'].includes(action)) {
       return c.json({ error: 'Invalid parameters. Require userId and action (approve|reject).' }, 400);
     }
-    const result = await AuthService.approveUser(userId, action);
+    const result = await AuthService.approveUser(userId, action, userPayload);
     return c.json({ message: `User ${action}d successfully`, ...result }, 200);
   }
 
@@ -97,7 +100,7 @@ export class AuthController {
     if (!userPayload) {
       return c.json({ error: 'Unauthorized' }, 401);
     }
-    const user = await AuthService.getUserById(userPayload.userId);
+    const user = await AuthService.getUserById(userPayload.userId, userPayload.institutionId);
     return c.json({ user }, 200);
   }
 }

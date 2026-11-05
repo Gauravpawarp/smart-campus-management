@@ -3,17 +3,20 @@ import { AnalyticsService } from '../services/analytics.service.js';
 
 export class AnalyticsController {
   static async getAttendanceTrends(c: Context) {
-    const data = await AnalyticsService.getAttendanceTrends();
+    const userPayload = c.get('user');
+    const data = await AnalyticsService.getAttendanceTrends(userPayload?.institutionId);
     return c.json(data, 200);
   }
 
   static async getFeeReport(c: Context) {
-    const data = await AnalyticsService.getFeeCollectionReport();
+    const userPayload = c.get('user');
+    const data = await AnalyticsService.getFeeCollectionReport(userPayload?.institutionId);
     return c.json(data, 200);
   }
 
   static async getDropoutRisk(c: Context) {
-    const data = await AnalyticsService.getDropoutRiskSignals();
+    const userPayload = c.get('user');
+    const data = await AnalyticsService.getDropoutRiskSignals(userPayload?.institutionId);
     return c.json(data, 200);
   }
 }

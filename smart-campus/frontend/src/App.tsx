@@ -1,8 +1,12 @@
 import React from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { SiteConfigProvider } from './context/SiteConfigContext';
 import { Navbar } from './components/Navbar';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
+import LandingPage from './pages/LandingPage';
+import { DevAdminPage } from './pages/DevAdminPage';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 
 const MainContent: React.FC = () => {
   const { user, loading } = useAuth();
@@ -25,9 +29,23 @@ const MainContent: React.FC = () => {
 
 export function App() {
   return (
-    <AuthProvider>
-      <MainContent />
-    </AuthProvider>
+    <SiteConfigProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<Navigate to="/landing" replace />} />
+            <Route path="/landing" element={<LandingPage />} />
+            <Route path="/login" element={<MainContent />} />
+            <Route path="/admin" element={<DevAdminPage />} />
+            <Route path="/admin/login" element={<DevAdminPage />} />
+            <Route path="/institute-login" element={<Navigate to="/admin" replace />} />
+            <Route path="/institute" element={<Navigate to="/admin" replace />} />
+            <Route path="/dev/login" element={<Navigate to="/admin" replace />} />
+            <Route path="/dev" element={<Navigate to="/admin" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    </SiteConfigProvider>
   );
 }
 
