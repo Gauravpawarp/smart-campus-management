@@ -9,3 +9,9 @@ build/
 coverage/
 .idea/
 .vscode/
+
+# Agent & AI tool configurations
+.agents/
+AGENTS.md
+.qoder/
+.gemini/
