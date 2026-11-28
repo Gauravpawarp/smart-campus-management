@@ -1,106 +1,163 @@
+import { and, eq, ilike, isNull, lt, gt, or, sql, desc } from 'drizzle-orm';
+import { z } from 'zod';
 import { db } from '../db/client.js';
-import { hostelRooms, hostelAllocations, libraryBooks, libraryIssues } from '../db/schema.js';
-import { eq, and } from 'drizzle-orm';
-
-const sampleRooms = [
-  { id: 'r-101', roomNumber: 'B-101', block: 'Block B - Mens Hostel', capacity: 2, occupiedCount: 1 },
-  { id: 'r-102', roomNumber: 'B-102', block: 'Block B - Mens Hostel', capacity: 2, occupiedCount: 2 },
-  { id: 'r-201', roomNumber: 'A-201', block: 'Block A - Womens Hostel', capacity: 2, occupiedCount: 0 },
-];
-
-const sampleBooks = [
-  { id: 'b-1', title: 'Introduction to Algorithms (CLRS)', author: 'Cormen, Leiserson, Rivest, Stein', isbn: '978-0262033848', availableCopies: 5 },
-  { id: 'b-2', title: 'Clean Code: A Handbook of Agile Software Craftsmanship', author: 'Robert C. Martin', isbn: '978-0132350884', availableCopies: 2 },
-  { id: 'b-3', title: 'Artificial Intelligence: A Modern Approach', author: 'Stuart Russell, Peter Norvig', isbn: '978-0134610993', availableCopies: 0 },
-];
-
-const sampleIssues = [
-  { id: 'iss-1', bookTitle: 'Introduction to Algorithms (CLRS)', issuedAt: '2026-07-20', dueDate: '2026-08-03', status: 'overdue' },
-  { id: 'iss-2', bookTitle: 'Clean Code', issuedAt: '2026-08-01', dueDate: '2026-08-15', status: 'active' },
-];
+import { hostelRooms, hostelAllocations, libraryBooks, libraryIssues, users } from '../db/schema.js';
+import { requireStudent } from './academic.service.js';
+import { fail, required } from '../lib/errors.js';
+import type { TokenPayload } from '../lib/jwt.js';
+import type { roomSchema, bookSchema } from '../lib/validators.js';
 
 export class HostelLibraryService {
-  // --- Hostel Management ---
-  static async getRooms(institutionId?: string) {
-    try {
-      const records = await db
-        .select()
-        .from(hostelRooms)
-        .where(institutionId ? eq(hostelRooms.institutionId, institutionId) : undefined);
-      if (records.length > 0) return records;
-      return sampleRooms;
-    } catch {
-      return sampleRooms;
-    }
+  static rooms(tenant: string) {
+    return db
+      .select()
+      .from(hostelRooms)
+      .where(eq(hostelRooms.institutionId, tenant))
+      .orderBy(hostelRooms.block, hostelRooms.roomNumber);
   }
-
-  static async allocateRoom(studentId: string, roomId: string, institutionId?: string) {
-    try {
-      const inserted = await db
-        .insert(hostelAllocations)
-        .values({ studentId, roomId, institutionId })
-        .returning();
-      return inserted[0];
-    } catch {
-      return {
-        id: crypto.randomUUID(),
-        institutionId,
-        studentId,
-        roomId,
-        allocatedAt: new Date(),
-        message: 'Hostel room allocated successfully',
-      };
-    }
+  static async createRoom(tenant: string, input: z.infer<typeof roomSchema>) {
+    return (
+      await db
+        .insert(hostelRooms)
+        .values({ ...input, institutionId: tenant })
+        .returning()
+    )[0];
   }
-
-  // --- Library Management ---
-  static async getBooks(institutionId?: string) {
-    try {
-      const records = await db
-        .select()
-        .from(libraryBooks)
-        .where(institutionId ? eq(libraryBooks.institutionId, institutionId) : undefined);
-      if (records.length > 0) return records;
-      return sampleBooks;
-    } catch {
-      return sampleBooks;
-    }
+  static allocations(actor: TokenPayload) {
+    return db
+      .select({
+        id: hostelAllocations.id,
+        student: users.fullName,
+        roomNumber: hostelRooms.roomNumber,
+        block: hostelRooms.block,
+        allocatedAt: hostelAllocations.allocatedAt,
+      })
+      .from(hostelAllocations)
+      .innerJoin(hostelRooms, eq(hostelRooms.id, hostelAllocations.roomId))
+      .innerJoin(users, eq(users.id, hostelAllocations.studentId))
+      .where(
+        and(
+          eq(hostelAllocations.institutionId, actor.institutionId),
+          actor.role === 'student' ? eq(hostelAllocations.studentId, actor.userId) : undefined,
+        ),
+      );
   }
-
-  static async getStudentBorrowedBooks(studentId: string, institutionId?: string) {
-    try {
-      const records = await db
-        .select()
+  static async allocateRoom(tenant: string, studentId: string, roomId: string) {
+    await requireStudent(studentId, tenant);
+    return db.transaction(async (tx) => {
+      const updated = await tx
+        .update(hostelRooms)
+        .set({ occupiedCount: sql`${hostelRooms.occupiedCount}+1` })
+        .where(
+          and(
+            eq(hostelRooms.institutionId, tenant),
+            eq(hostelRooms.id, roomId),
+            lt(hostelRooms.occupiedCount, hostelRooms.capacity),
+          ),
+        )
+        .returning({ id: hostelRooms.id });
+      if (!updated.length) fail(409, 'Room is unavailable or full');
+      return (
+        await tx.insert(hostelAllocations).values({ institutionId: tenant, roomId, studentId }).returning()
+      )[0];
+    });
+  }
+  static books(tenant: string, search = '') {
+    const query = '%' + search + '%';
+    return db
+      .select()
+      .from(libraryBooks)
+      .where(
+        and(
+          eq(libraryBooks.institutionId, tenant),
+          search
+            ? or(
+                ilike(libraryBooks.title, query),
+                ilike(libraryBooks.author, query),
+                ilike(libraryBooks.isbn, query),
+              )
+            : undefined,
+        ),
+      )
+      .orderBy(libraryBooks.title);
+  }
+  static async createBook(tenant: string, input: z.infer<typeof bookSchema>) {
+    return (
+      await db
+        .insert(libraryBooks)
+        .values({ ...input, institutionId: tenant, availableCopies: input.totalCopies })
+        .returning()
+    )[0];
+  }
+  static issues(tenant: string, studentId?: string) {
+    return db
+      .select({
+        id: libraryIssues.id,
+        bookTitle: libraryBooks.title,
+        borrower: users.fullName,
+        issuedAt: libraryIssues.issuedAt,
+        dueDate: libraryIssues.dueDate,
+        returnedAt: libraryIssues.returnedAt,
+      })
+      .from(libraryIssues)
+      .innerJoin(libraryBooks, eq(libraryBooks.id, libraryIssues.bookId))
+      .innerJoin(users, eq(users.id, libraryIssues.studentId))
+      .where(
+        and(
+          eq(libraryIssues.institutionId, tenant),
+          studentId ? eq(libraryIssues.studentId, studentId) : undefined,
+        ),
+      )
+      .orderBy(desc(libraryIssues.issuedAt));
+  }
+  static async issueBook(tenant: string, studentId: string, bookId: string, dueDate: string) {
+    await requireStudent(studentId, tenant);
+    return db.transaction(async (tx) => {
+      const stock = await tx
+        .update(libraryBooks)
+        .set({ availableCopies: sql`${libraryBooks.availableCopies}-1` })
+        .where(
+          and(
+            eq(libraryBooks.id, bookId),
+            eq(libraryBooks.institutionId, tenant),
+            gt(libraryBooks.availableCopies, 0),
+          ),
+        )
+        .returning({ id: libraryBooks.id });
+      if (!stock.length) fail(409, 'No copy is available');
+      const [prior] = await tx
+        .select({ id: libraryIssues.id })
         .from(libraryIssues)
         .where(
-          institutionId
-            ? and(eq(libraryIssues.studentId, studentId), eq(libraryIssues.institutionId, institutionId))
-            : eq(libraryIssues.studentId, studentId)
+          and(
+            eq(libraryIssues.bookId, bookId),
+            eq(libraryIssues.studentId, studentId),
+            isNull(libraryIssues.returnedAt),
+          ),
         );
-      if (records.length > 0) return records;
-      return sampleIssues;
-    } catch {
-      return sampleIssues;
-    }
+      if (prior) fail(409, 'This student already holds a copy');
+      return (
+        await tx
+          .insert(libraryIssues)
+          .values({ institutionId: tenant, studentId, bookId, dueDate })
+          .returning()
+      )[0];
+    });
   }
-
-  static async issueBook(bookId: string, studentId: string, dueDate: string, institutionId?: string) {
-    try {
-      const inserted = await db
-        .insert(libraryIssues)
-        .values({ bookId, studentId, dueDate, institutionId })
+  static async returnBook(tenant: string, issueId: string) {
+    return db.transaction(async (tx) => {
+      const scope = and(eq(libraryIssues.id, issueId), eq(libraryIssues.institutionId, tenant));
+      const [loan] = await tx
+        .update(libraryIssues)
+        .set({ returnedAt: new Date() })
+        .where(and(scope, isNull(libraryIssues.returnedAt)))
         .returning();
-      return inserted[0];
-    } catch {
-      return {
-        id: crypto.randomUUID(),
-        institutionId,
-        bookId,
-        studentId,
-        issuedAt: new Date(),
-        dueDate,
-        message: 'Book issued successfully',
-      };
-    }
+      if (!loan) return required((await tx.select().from(libraryIssues).where(scope))[0], 'Loan not found');
+      await tx
+        .update(libraryBooks)
+        .set({ availableCopies: sql`${libraryBooks.availableCopies}+1` })
+        .where(and(eq(libraryBooks.id, loan.bookId), eq(libraryBooks.institutionId, tenant)));
+      return loan;
+    });
   }
 }

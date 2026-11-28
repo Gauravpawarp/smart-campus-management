@@ -1,118 +1,72 @@
-import { describe, it, expect } from 'vitest';
-import { app } from '../src/app.js';
-import { db } from '../src/db/client.js';
-import { users } from '../src/db/schema.js';
-import { eq } from 'drizzle-orm';
-
-describe('Auth & Health Routes Integration Tests', () => {
-  it('GET /api/health - should return 200 OK with system metadata', async () => {
-    const res = await app.request('/api/health');
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as any;
-    expect(body.status).toBe('online');
-    expect(body.system).toContain('Smart Campus Management System');
+import { beforeAll, describe, expect, it } from 'vitest';
+import { campus, pass, request, success } from './fixtures.js';
+let college: Awaited<ReturnType<typeof campus>>;
+beforeAll(async () => {
+  college = await campus();
+});
+describe('Account lifecycle', () => {
+  it('exposes a health endpoint', async () => {
+    expect((await request('/health')).status).toBe(200);
   });
-
-  it('POST /api/auth/login - should authenticate admin user after registration', async () => {
-    const adminEmail = `admin_test_${Date.now()}@smartcampus.edu`;
-    try {
-      await db.delete(users).where(eq(users.role, 'admin'));
-    } catch {}
-
-    // 1. Register admin
-    const regRes = await app.request('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: adminEmail,
-        password: 'adminpassword123',
-        fullName: 'Admin Test',
-        role: 'admin',
-      }),
+  it('provisions the first admin only through institution setup', async () => {
+    const login = await success('/auth/login', 'POST', {
+      email: 'admin@example.edu',
+      password: pass,
+      instituteCode: college.code,
     });
-    expect(regRes.status).toBe(201);
-
-    // 2. Login admin
-    const res = await app.request('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: adminEmail,
-        password: 'adminpassword123',
-      }),
+    expect(login.user).toMatchObject({ role: 'admin', isApproved: true, institutionId: college.id });
+    const response = await request('/auth/register', 'POST', {
+      email: 'other@example.edu',
+      password: pass,
+      role: 'admin',
+      fullName: 'Second admin',
+      instituteCode: college.code,
     });
-
-    expect(res.status).toBe(200);
-    const body = (await res.json()) as any;
-    expect(body.accessToken).toBeDefined();
-    expect(body.user.role).toBe('admin');
+    expect(response.status).toBe(403);
   });
-
-  it('POST /api/auth/login - should fail with invalid credentials', async () => {
-    const res = await app.request('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'admin@smartcampus.edu',
-        password: 'wrongpassword',
-      }),
-    });
-
-    expect(res.status).toBe(401);
-    const body = (await res.json()) as any;
-    expect(body.error).toBe('Invalid email or password');
+  it('rejects invalid credentials', async () => {
+    expect(
+      (
+        await request('/auth/login', 'POST', {
+          email: 'admin@example.edu',
+          password: 'incorrect',
+          instituteCode: college.code,
+        })
+      ).status,
+    ).toBe(401);
   });
-
-  it('POST /api/auth/register - should register a new student', async () => {
-    const newStudentEmail = `student_${Date.now()}@smartcampus.edu`;
-    const res = await app.request('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: newStudentEmail,
-        password: 'password123',
-        fullName: 'Jane Doe',
-        role: 'student',
-        studentId: 'STU-999',
-      }),
+  it('holds access and refresh tokens until approval', async () => {
+    const email = 'pending@example.edu';
+    const result = await success('/auth/register', 'POST', {
+      email,
+      password: pass,
+      fullName: 'Pending Student',
+      instituteCode: college.code,
     });
-
-    expect(res.status).toBe(201);
-    const body = (await res.json()) as any;
-    expect(body.user.email).toBe(newStudentEmail);
-    expect(body.user.role).toBe('student');
-    expect(body.accessToken).toBeDefined();
+    expect(result.requiresApproval).toBe(true);
+    expect(result.accessToken).toBeUndefined();
+    expect(result.refreshToken).toBeUndefined();
+    expect(
+      (await request('/auth/login', 'POST', { email, password: pass, instituteCode: college.code })).status,
+    ).toBe(403);
+    await success('/auth/approve-user', 'POST', { userId: result.user.id, action: 'approve' }, college.admin);
+    expect(
+      (await success('/auth/login', 'POST', { email, password: pass, instituteCode: college.code }))
+        .accessToken,
+    ).toBeTruthy();
   });
-
-  it('GET /api/auth/me - should return user profile with valid Bearer token', async () => {
-    const studentEmail = `student_me_${Date.now()}@smartcampus.edu`;
-    // 1. Register student
-    const regRes = await app.request('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: studentEmail,
-        password: 'password123',
-        fullName: 'Student Me Test',
-        role: 'student',
-      }),
+  it('returns the current profile after refreshing the session', async () => {
+    const login = await success('/auth/login', 'POST', {
+      email: 'admin@example.edu',
+      password: pass,
+      instituteCode: college.code,
     });
-    const { accessToken } = (await regRes.json()) as any;
-
-    // 2. Fetch /me with token
-    const meRes = await app.request('/api/auth/me', {
-      method: 'GET',
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-
-    expect(meRes.status).toBe(200);
-    const meBody = (await meRes.json()) as any;
-    expect(meBody.user.email).toBe(studentEmail);
-    expect(meBody.user.role).toBe('student');
+    const refresh = await success('/auth/refresh', 'POST', { refreshToken: login.refreshToken });
+    expect((await success('/auth/me', 'GET', undefined, refresh.accessToken)).user.email).toBe(
+      'admin@example.edu',
+    );
   });
-
-  it('GET /api/auth/me - should reject unauthorized requests without token', async () => {
-    const res = await app.request('/api/auth/me');
-    expect(res.status).toBe(401);
+  it('requires a valid bearer token for protected routes', async () => {
+    expect((await request('/auth/me')).status).toBe(401);
   });
 });

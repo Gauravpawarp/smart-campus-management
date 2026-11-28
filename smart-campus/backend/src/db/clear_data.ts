@@ -1,4 +1,4 @@
-import { pool } from './client.js';
+import { pool } from './postgres.js';
 
 // All application tables (order irrelevant — TRUNCATE ... CASCADE handles FK deps)
 const TABLES = [
@@ -25,6 +25,11 @@ async function countRows(table: string): Promise<number> {
 }
 
 async function clearDatabase() {
+  const target = new URL(process.env.DATABASE_URL || 'postgres://localhost/');
+  if (process.env.NODE_ENV !== 'development' || !['localhost','127.0.0.1','[::1]'].includes(target.hostname)
+    || process.env.CONFIRM_CLEAR_DATABASE !== target.pathname.slice(1)) {
+    throw new Error('Clearing data requires a local development database and its name in CONFIRM_CLEAR_DATABASE');
+  }
   try {
     console.log('🧹 Clearing Smart Campus database (institutions, users & all module data)...');
 

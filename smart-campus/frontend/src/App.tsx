@@ -1,6 +1,6 @@
 import React from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { SiteConfigProvider } from './context/SiteConfigContext';
+import { SiteConfigProvider, useSiteConfig } from './context/SiteConfigContext';
 import { Navbar } from './components/Navbar';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -9,11 +9,20 @@ import { DevAdminPage } from './pages/DevAdminPage';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 
 const MainContent: React.FC = () => {
-  const { user, loading } = useAuth();
+  const { user, loading, sessionError, retrySession } = useAuth();
+  const campus = useSiteConfig();
 
-  if (loading) {
+  if (loading || campus.loading) {
     return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)' }}>
+      <div
+        style={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          color: 'var(--text-muted)',
+        }}
+      >
         Loading Smart Campus System...
       </div>
     );
@@ -22,7 +31,18 @@ const MainContent: React.FC = () => {
   return (
     <div>
       <Navbar />
-      {user ? <DashboardPage /> : <LoginPage />}
+      {sessionError ? (
+        <main className="workspace"><p role="alert">{sessionError}</p><button onClick={retrySession}>Retry session</button></main>
+      ) : user && campus.error ? (
+        <main className="workspace">
+          <p role="alert">{campus.error}</p>
+          <button onClick={() => void campus.reload()}>Retry campus configuration</button>
+        </main>
+      ) : user ? (
+        <DashboardPage />
+      ) : (
+        <LoginPage />
+      )}
     </div>
   );
 };

@@ -14,7 +14,7 @@ export const FooterSection: React.FC = () => {
         <Reveal className="cc-container cc-cta__inner cc-glass">
           <h2 className="cc-section-title">Ready to streamline campus operations?</h2>
           <p className="cc-body-text">
-            Access the institutional portal now to manage academics, attendance, fees, and AI services.
+            Access the institutional portal now to manage academics, attendance and fees.
           </p>
           <button className="btn-primary" onClick={() => navigate('/login')} style={{ padding: '14px 28px', fontSize: '15px' }}>
             Go to Portal Login <ArrowRight size={16} />
@@ -28,7 +28,6 @@ export const FooterSection: React.FC = () => {
           <div className="cc-footer__links">
             <a href="#overview">Overview</a>
             <a href="#modules">Modules</a>
-            <a href="#ai">AI Assistant</a>
             <a href="/admin" style={{ color: siteConfig.primaryColor, fontWeight: 700 }}>Admin Portal</a>
           </div>
         </div>

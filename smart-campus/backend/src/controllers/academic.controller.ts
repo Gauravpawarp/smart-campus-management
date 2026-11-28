@@ -1,46 +1,58 @@
-import { Context } from 'hono';
-import { AcademicService } from '../services/academic.service.js';
-import { createCourseSchema, publishResultSchema } from '../lib/validators.js';
-
+import type { Context } from 'hono';
+import { z } from 'zod';
+import { AcademicService as Academic } from '../services/academic.service.js';
+import {
+  createCourseSchema,
+  createSectionSchema,
+  enrollSchema,
+  timetableSchema,
+  publishResultSchema,
+  id,
+} from '../lib/validators.js';
+import { actor } from '../middleware/authMiddleware.js';
 export class AcademicController {
-  static async getCourses(c: Context) {
-    const userPayload = c.get('user');
-    const department = c.req.query('department');
-    const coursesList = await AcademicService.getAllCourses(userPayload?.institutionId, department);
-    return c.json({ courses: coursesList }, 200);
+  static async courses(c: Context) {
+    const department = z.string().trim().max(100).optional().parse(c.req.query('department'));
+    return c.json({ courses: await Academic.courses(actor(c), department) });
   }
-
   static async createCourse(c: Context) {
-    const userPayload = c.get('user');
-    const body = await c.req.json();
-    const validatedData = createCourseSchema.parse(body);
-    const newCourse = await AcademicService.createCourse({
-      ...validatedData,
-      institutionId: userPayload?.institutionId,
-    });
-    return c.json({ message: 'Course created successfully', course: newCourse }, 201);
+    return c.json(
+      { course: await Academic.createCourse(actor(c), createCourseSchema.parse(await c.req.json())) },
+      201,
+    );
   }
-
-  static async getTimetable(c: Context) {
-    const userPayload = c.get('user');
-    const timetable = await AcademicService.getTimetable(userPayload.userId, userPayload.institutionId);
-    return c.json({ timetable }, 200);
+  static async sections(c: Context) {
+    return c.json({ sections: await Academic.listSections(actor(c)) });
   }
-
-  static async publishResult(c: Context) {
-    const userPayload = c.get('user');
-    const body = await c.req.json();
-    const validatedData = publishResultSchema.parse(body);
-    const result = await AcademicService.publishResult({
-      ...validatedData,
-      institutionId: userPayload?.institutionId,
-    });
-    return c.json({ message: 'Exam result published successfully', result }, 201);
+  static async createSection(c: Context) {
+    return c.json(
+      { section: await Academic.createSection(actor(c), createSectionSchema.parse(await c.req.json())) },
+      201,
+    );
   }
-
-  static async getStudentResults(c: Context) {
-    const userPayload = c.get('user');
-    const results = await AcademicService.getStudentResults(userPayload.userId, userPayload.institutionId);
-    return c.json({ results }, 200);
+  static async enroll(c: Context) {
+    const data = enrollSchema.parse(await c.req.json());
+    return c.json({ enrollment: await Academic.enroll(actor(c), data.sectionId, data.studentId) }, 201);
+  }
+  static async schedule(c: Context) {
+    return c.json(
+      { slot: await Academic.schedule(actor(c), timetableSchema.parse(await c.req.json())) },
+      201,
+    );
+  }
+  static async timetable(c: Context) {
+    return c.json({ timetable: await Academic.timetable(actor(c)) });
+  }
+  static async roster(c: Context) {
+    return c.json({ students: await Academic.roster(actor(c), id.parse(c.req.param('id'))) });
+  }
+  static async publish(c: Context) {
+    return c.json(
+      { result: await Academic.publishResult(actor(c), publishResultSchema.parse(await c.req.json())) },
+      201,
+    );
+  }
+  static async results(c: Context) {
+    return c.json({ results: await Academic.transcript(actor(c)) });
   }
 }

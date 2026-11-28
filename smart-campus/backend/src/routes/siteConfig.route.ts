@@ -1,89 +1,45 @@
-import { Hono } from 'hono';
-import { SiteConfigService } from '../services/siteConfig.service.js';
-import { authMiddleware } from '../middleware/authMiddleware.js';
+import { Hono, type Context } from 'hono';
+import { z } from 'zod';
+import { SiteConfigService as Config, lookupInstitution } from '../services/siteConfig.service.js';
+import { defaultSiteConfig } from '../lib/branding.js';
+import { actor, authMiddleware, campusCode } from '../middleware/authMiddleware.js';
+import { fail, required } from '../lib/errors.js';
+import { brandingSchema, password, setupSchema } from '../lib/validators.js';
 
 export const siteConfigRoute = new Hono();
-
-/**
- * GET /api/site-config
- * Public endpoint returning sanitized live site configuration (no secrets leaked)
- */
 siteConfigRoute.get('/', async (c) => {
-  try {
-    const config = await SiteConfigService.getSiteConfig(false);
-    return c.json({ success: true, data: config });
-  } catch (error: any) {
-    return c.json({ success: false, message: error.message || 'Failed to fetch site config' }, 500);
-  }
+  const campus = await lookupInstitution(campusCode(c));
+  return c.json({ success: true, data: campus ? await Config.getSiteConfig(campus.id) : defaultSiteConfig });
 });
-
-/**
- * POST /api/site-config/verify-passcode
- * Secure server-side verification of master passcode
- */
+siteConfigRoute.post('/setup', async (c) =>
+  c.json(await Config.setup(setupSchema.parse(await c.req.json())), 201),
+);
 siteConfigRoute.post('/verify-passcode', async (c) => {
-  try {
-    const { passcode } = await c.req.json();
-    const isValid = await SiteConfigService.verifyMasterPasscode(passcode);
-    if (!isValid) {
-      return c.json({ success: false, message: 'Invalid master passcode' }, 401);
-    }
-    return c.json({ success: true, message: 'Master passcode verified successfully' });
-  } catch (error: any) {
-    return c.json({ success: false, message: error.message || 'Verification error' }, 500);
-  }
+  const { passcode } = z.object({ passcode: z.string().min(1).max(128) }).parse(await c.req.json());
+  const campus = await lookupInstitution(campusCode(c));
+  if (!campus || !(await Config.verifyPasscode(campus.id, passcode)))
+    fail(401, 'Invalid institution or passcode');
+  return c.json({ success: true });
 });
-
-/**
- * PUT /api/site-config
- * Protected endpoint to persist updated site configuration
- * Requires admin authentication or valid master passcode
- */
-siteConfigRoute.put('/', async (c) => {
-  try {
-    const currentConfig = await SiteConfigService.getSiteConfig(true);
-    // If not yet configured, allow initial setup. Otherwise enforce auth or master passcode
-    if (currentConfig.isConfigured && currentConfig.masterPasscode) {
-      const authHeader = c.req.header('Authorization');
-      const passcodeHeader = c.req.header('x-master-passcode');
-
-      let authorized = false;
-      if (passcodeHeader && (await SiteConfigService.verifyMasterPasscode(passcodeHeader))) {
-        authorized = true;
-      } else if (authHeader) {
-        // Run auth verification
-        try {
-          const authCheck = authMiddleware(['admin']);
-          let nextCalled = false;
-          await authCheck(c, async () => { nextCalled = true; });
-          if (nextCalled) authorized = true;
-        } catch {
-          authorized = false;
-        }
-      }
-
-      if (!authorized) {
-        return c.json({ success: false, error: 'Unauthorized: Admin authentication or valid master passcode required.' }, 403);
-      }
-    }
-
-    const body = await c.req.json();
-    const updated = await SiteConfigService.updateSiteConfig(body);
-    return c.json({ success: true, data: updated, message: 'Site configuration persisted to backend database successfully.' });
-  } catch (error: any) {
-    return c.json({ success: false, message: error.message || 'Failed to update site config' }, 500);
-  }
-});
-
-/**
- * POST /api/site-config/reset
- * Protected endpoint to reset site configuration
- */
+async function authorize(c: Context, next: () => Promise<void>) {
+  if (c.req.header('Authorization')) return authMiddleware(['admin'])(c, next);
+  const passcode = c.req.header('x-master-passcode');
+  if (!passcode) fail(403, 'Administrator credentials required');
+  const campus = required(await lookupInstitution(campusCode(c)), 'Institution not found');
+  if (!(await Config.verifyPasscode(campus.id, passcode))) fail(403, 'Invalid institution or passcode');
+  c.set('configTenant', campus.id);
+  await next();
+}
+async function save(c: Context) {
+  const { masterPasscode, ...patch } = brandingSchema
+    .extend({ masterPasscode: password.optional() })
+    .parse(await c.req.json());
+  const tenant = c.get('configTenant') ?? actor(c).institutionId;
+  return c.json({ success: true, data: await Config.update(tenant, patch, masterPasscode) });
+}
+siteConfigRoute.put('/', authorize, save);
+siteConfigRoute.post('/', authorize, save);
 siteConfigRoute.post('/reset', authMiddleware(['admin']), async (c) => {
-  try {
-    const resetConfig = await SiteConfigService.resetSiteConfig();
-    return c.json({ success: true, data: resetConfig, message: 'Site configuration reset to defaults in backend database.' });
-  } catch (error: any) {
-    return c.json({ success: false, message: error.message || 'Failed to reset site config' }, 500);
-  }
+  const { instituteCode, isConfigured, systemName, ...fields } = defaultSiteConfig;
+  return c.json({ success: true, data: await Config.update(actor(c).institutionId, fields) });
 });

@@ -28,9 +28,9 @@ export const ModulesBentoGrid: React.FC = () => {
             </p>
           </div>
         </Reveal>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '20px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: '20px' }}>
           {siteConfig.modules
-            .filter((m) => m.enabled !== false)
+            .filter((m) => m.enabled !== false && m.id !== 'ai')
             .map((m, i) => {
             const Icon = iconMap[m.id] || Layers;
             return (

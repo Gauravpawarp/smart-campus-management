@@ -1,5 +1,5 @@
 import React from 'react';
-import { Wifi, Database, Bot, Globe } from 'lucide-react';
+import { Wifi, Database, Calendar, Globe } from 'lucide-react';
 import { TiltCard } from '../ui/TiltCard';
 import { Reveal } from '../ui/Reveal';
 
@@ -7,7 +7,7 @@ export const EcosystemSection: React.FC = () => {
   const nodes = [
     { icon: Wifi, label: 'IoT Mesh & RFID' },
     { icon: Database, label: 'Unified Records' },
-    { icon: Bot, label: 'AI Campus Advisor' },
+    { icon: Calendar, label: 'Academic Scheduling' },
     { icon: Globe, label: 'Institutional Portal' },
   ];
 

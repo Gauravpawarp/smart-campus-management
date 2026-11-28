@@ -1,22 +1,14 @@
-import { Context } from 'hono';
+import type { Context } from 'hono';
 import { AnalyticsService } from '../services/analytics.service.js';
-
+import { actor } from '../middleware/authMiddleware.js';
 export class AnalyticsController {
   static async getAttendanceTrends(c: Context) {
-    const userPayload = c.get('user');
-    const data = await AnalyticsService.getAttendanceTrends(userPayload?.institutionId);
-    return c.json(data, 200);
+    return c.json(await AnalyticsService.getAttendanceTrends(actor(c)));
   }
-
   static async getFeeReport(c: Context) {
-    const userPayload = c.get('user');
-    const data = await AnalyticsService.getFeeCollectionReport(userPayload?.institutionId);
-    return c.json(data, 200);
+    return c.json(await AnalyticsService.getFeeCollectionReport(actor(c)));
   }
-
   static async getDropoutRisk(c: Context) {
-    const userPayload = c.get('user');
-    const data = await AnalyticsService.getDropoutRiskSignals(userPayload?.institutionId);
-    return c.json(data, 200);
+    return c.json(await AnalyticsService.getDropoutRiskSignals(actor(c)));
   }
 }

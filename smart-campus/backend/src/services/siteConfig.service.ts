@@ -1,260 +1,175 @@
+import { timingSafeEqual, createHash } from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
 import { db } from '../db/client.js';
-import { siteConfigTable, institutions } from '../db/schema.js';
-import { eq } from 'drizzle-orm';
+import { institutions, siteConfigTable, users } from '../db/schema.js';
+import { defaultSiteConfig, migratedModules, type SiteConfig } from '../lib/branding.js';
+import { brandingSchema, moduleSchema, setupSchema } from '../lib/validators.js';
+import { hashPassword, comparePassword } from '../lib/password.js';
+import { fail, required } from '../lib/errors.js';
+import { defaultPolicy } from '../lib/policy.js';
 
-export interface LandingModule {
-  id: string;
-  title: string;
-  desc: string;
-  tag: string;
-  enabled?: boolean;
+export function secureMatch(a: string, b: string) {
+  const digest = (v: string) => createHash('sha256').update(v).digest();
+  return timingSafeEqual(digest(a), digest(b));
 }
 
-export interface SiteConfigData {
-  isConfigured: boolean;
-  systemName: string;
-  systemTagline: string;
-  logoUrl: string;
-  heroBadgeText: string;
-  heroTitleMain: string;
-  heroTitleHighlight: string;
-  heroSubtitle: string;
-  primaryColor: string;
-  accentColor: string;
-  fontFamily: string;
-  masterPasscode: string;
-  instituteCode: string;
-  modules: LandingModule[];
+export async function lookupInstitution(code: string) {
+  const [campus] = await db
+    .select()
+    .from(institutions)
+    .where(and(eq(institutions.code, code.toUpperCase()), eq(institutions.isActive, true)));
+  return campus;
 }
-
-export const defaultSiteConfigData: SiteConfigData = {
-  isConfigured: false,
-  systemName: '',
-  systemTagline: '',
-  logoUrl: '',
-  heroBadgeText: 'INSTITUTIONAL SMART CAMPUS MANAGEMENT',
-  heroTitleMain: 'Unified Academic & Operational Platform',
-  heroTitleHighlight: 'For Modern Educational Institutions',
-  heroSubtitle: 'A single connected platform designed to streamline student administration, faculty scheduling, real-time attendance tracking, fee management, and campus security.',
-  primaryColor: '#2563eb',
-  accentColor: '#1d4ed8',
-  fontFamily: 'Inter',
-  masterPasscode: '',
-  instituteCode: '',
-  modules: [
-    {
-      id: 'academics',
-      title: 'Academics & Timetable',
-      desc: 'Manage departments, courses, faculty timetables, and publish examination results.',
-      tag: 'Core Academic',
-      enabled: true,
-    },
-    {
-      id: 'attendance',
-      title: 'Smart Attendance',
-      desc: 'RFID and biometric hardware integration with instant low-attendance risk alerts.',
-      tag: 'Real-Time Sync',
-      enabled: true,
-    },
-    {
-      id: 'fees',
-      title: 'Fee Ledger & Razorpay',
-      desc: 'Track student balances, generate invoices, and process online Razorpay payments.',
-      tag: 'Finance & Accounts',
-      enabled: true,
-    },
-    {
-      id: 'ai',
-      title: 'AI Campus Assistant',
-      desc: 'RAG-powered conversational assistant for institutional FAQs and syllabus queries.',
-      tag: 'Smart Helpdesk',
-      enabled: true,
-    },
-    {
-      id: 'campus',
-      title: 'Hostel & Library',
-      desc: 'Room allocation, hostel capacity tracking, book issuance, and library search.',
-      tag: 'Campus Services',
-      enabled: true,
-    },
-    {
-      id: 'security',
-      title: 'Role Security & Governance',
-      desc: 'Multi-role authentication for Admin, HOD, Faculty, and Student users.',
-      tag: 'Zero Trust Auth',
-      enabled: true,
-    },
-  ],
-};
-
-// In-memory fallback store
-let inMemoryConfig: SiteConfigData = { ...defaultSiteConfigData };
 
 export class SiteConfigService {
-  /**
-   * Fetch site configuration from backend database
-   * @param includeSecrets If false, masterPasscode is stripped for public API safety
-   */
-  static async getSiteConfig(includeSecrets: boolean = false): Promise<SiteConfigData> {
-    try {
-      const result = await db.select().from(siteConfigTable).where(eq(siteConfigTable.id, 'default')).limit(1);
-      if (result.length > 0) {
-        const record = result[0];
-        let modules: LandingModule[] = defaultSiteConfigData.modules;
-        try {
-          modules = JSON.parse(record.modulesJson);
-        } catch (e) {
-          console.warn('Failed to parse modulesJson, using default.', e);
-        }
-
-        inMemoryConfig = {
-          isConfigured: record.isConfigured,
-          systemName: record.systemName,
-          systemTagline: record.systemTagline,
-          logoUrl: record.logoUrl,
-          heroBadgeText: record.heroBadgeText,
-          heroTitleMain: record.heroTitleMain,
-          heroTitleHighlight: record.heroTitleHighlight,
-          heroSubtitle: record.heroSubtitle,
-          primaryColor: record.primaryColor,
-          accentColor: record.accentColor,
-          fontFamily: record.fontFamily,
-          masterPasscode: record.masterPasscode,
-          instituteCode: record.instituteCode || '',
-          modules,
-        };
-      }
-    } catch {
-      // DB offline fallback
-    }
-
-    if (!includeSecrets) {
+  static async getSiteConfig(institutionId: string): Promise<SiteConfig> {
+    const [record] = await db
+      .select()
+      .from(siteConfigTable)
+      .where(eq(siteConfigTable.institutionId, institutionId));
+    if (!record) {
+      const [campus] = await db.select().from(institutions).where(eq(institutions.id, institutionId));
       return {
-        ...inMemoryConfig,
-        masterPasscode: inMemoryConfig.masterPasscode ? '********' : '',
+        ...defaultSiteConfig,
+        systemName: campus?.name || defaultSiteConfig.systemName,
+        instituteCode: campus?.code || '',
       };
     }
-
-    return inMemoryConfig;
-  }
-
-  /**
-   * Verify master passcode server-side without exposing the secret to the client
-   */
-  static async verifyMasterPasscode(inputPasscode: string): Promise<boolean> {
-    if (!inputPasscode) return false;
-    const config = await this.getSiteConfig(true);
-    if (!config.masterPasscode) {
-      return false;
-    }
-    return inputPasscode.trim() === config.masterPasscode.trim();
-  }
-
-  /**
-   * Update and persist site configuration in backend database and sync institution tenant
-   */
-  static async updateSiteConfig(updatedData: Partial<SiteConfigData>): Promise<SiteConfigData> {
-    const current = await this.getSiteConfig(true);
-    const merged: SiteConfigData = {
-      ...current,
-      ...updatedData,
-      isConfigured: updatedData.isConfigured !== undefined ? updatedData.isConfigured : true,
-      modules: updatedData.modules ? updatedData.modules : current.modules,
+    return {
+      instituteCode: record.instituteCode,
+      isConfigured: record.isConfigured,
+      systemName: record.systemName,
+      systemTagline: record.systemTagline,
+      logoUrl: record.logoUrl,
+      heroTitleMain: record.heroTitleMain,
+      heroTitleHighlight: record.heroTitleHighlight,
+      heroBadgeText: record.heroBadgeText,
+      heroSubtitle: record.heroSubtitle,
+      primaryColor: record.primaryColor,
+      accentColor: record.accentColor,
+      fontFamily: record.fontFamily,
+      academicPolicy: record.academicPolicy ?? defaultPolicy,
+      modules: migratedModules(z.array(moduleSchema).parse(JSON.parse(record.modulesJson))),
     };
+  }
 
-    inMemoryConfig = merged;
+  static async requireModule(institutionId: string, module: string) {
+    const [row] = await db
+      .select({ modules: siteConfigTable.modulesJson })
+      .from(siteConfigTable)
+      .where(eq(siteConfigTable.institutionId, institutionId));
+    const modules = row
+      ? migratedModules(z.array(moduleSchema).parse(JSON.parse(row.modules)))
+      : defaultSiteConfig.modules;
+    if (!modules.some((m) => m.id === module && m.enabled)) fail(403, 'This campus has disabled this module');
+  }
 
-    try {
-      const modulesJsonStr = JSON.stringify(merged.modules);
-      await db
+  static async setup(input: z.infer<typeof setupSchema>) {
+    const secret = process.env.CAMPUS_SETUP_KEY;
+    if (!secret) fail(503, 'Set CAMPUS_SETUP_KEY on the server before creating an institution');
+    if (!secureMatch(secret, input.setupKey)) fail(403, 'Invalid institution setup key');
+    const { instituteCode, masterPasscode, setupKey, admin, modules, ...branding } = input;
+    const [passcodeHash, passwordHash] = await Promise.all([
+      hashPassword(masterPasscode),
+      hashPassword(admin.password),
+    ]);
+    return db.transaction(async (tx) => {
+      const [inserted] = await tx
+        .insert(institutions)
+        .values({ code: instituteCode, name: input.systemName })
+        .onConflictDoNothing()
+        .returning();
+      const campus =
+        inserted ??
+        (await tx.select().from(institutions).where(eq(institutions.code, instituteCode)).for('update'))[0];
+      if (!inserted) {
+        const [admin] = await tx
+          .select({ id: users.id })
+          .from(users)
+          .where(and(eq(users.institutionId, campus.id), eq(users.role, 'admin')));
+        if (admin || !campus.isActive) fail(409, 'This institution already exists. Sign in to manage it.');
+        const [saved] = await tx
+          .select()
+          .from(siteConfigTable)
+          .where(eq(siteConfigTable.institutionId, campus.id));
+        if (saved?.masterPasscode && !(await comparePassword(masterPasscode, saved.masterPasscode)))
+          fail(403, 'Enter the existing institution passcode to complete setup');
+      }
+      await tx
         .insert(siteConfigTable)
         .values({
-          id: 'default',
-          isConfigured: merged.isConfigured,
-          systemName: merged.systemName,
-          systemTagline: merged.systemTagline,
-          logoUrl: merged.logoUrl,
-          heroBadgeText: merged.heroBadgeText,
-          heroTitleMain: merged.heroTitleMain,
-          heroTitleHighlight: merged.heroTitleHighlight,
-          heroSubtitle: merged.heroSubtitle,
-          primaryColor: merged.primaryColor,
-          accentColor: merged.accentColor,
-          fontFamily: merged.fontFamily,
-          masterPasscode: merged.masterPasscode,
-          instituteCode: merged.instituteCode || '',
-          modulesJson: modulesJsonStr,
-          updatedAt: new Date(),
+          ...branding,
+          id: campus.id,
+          institutionId: campus.id,
+          instituteCode,
+          isConfigured: true,
+          masterPasscode: passcodeHash,
+          modulesJson: JSON.stringify(modules ?? defaultSiteConfig.modules),
         })
         .onConflictDoUpdate({
-          target: siteConfigTable.id,
+          target: siteConfigTable.institutionId,
           set: {
-            isConfigured: merged.isConfigured,
-            systemName: merged.systemName,
-            systemTagline: merged.systemTagline,
-            logoUrl: merged.logoUrl,
-            heroBadgeText: merged.heroBadgeText,
-            heroTitleMain: merged.heroTitleMain,
-            heroTitleHighlight: merged.heroTitleHighlight,
-            heroSubtitle: merged.heroSubtitle,
-            primaryColor: merged.primaryColor,
-            accentColor: merged.accentColor,
-            fontFamily: merged.fontFamily,
-            masterPasscode: merged.masterPasscode,
-            instituteCode: merged.instituteCode || '',
-            modulesJson: modulesJsonStr,
+            ...branding,
+            isConfigured: true,
+            masterPasscode: passcodeHash,
             updatedAt: new Date(),
+            ...(modules ? { modulesJson: JSON.stringify(modules) } : {}),
           },
         });
-
-      // Sync or create Institution tenant record
-      const instituteCode = (merged.instituteCode || 'DEFAULT').toUpperCase();
-      const existingInst = await db.select().from(institutions).where(eq(institutions.code, instituteCode)).limit(1);
-      if (existingInst.length === 0) {
-        await db.insert(institutions).values({
-          name: merged.systemName || 'Default Institution',
-          code: instituteCode,
-          tagline: merged.systemTagline,
-          logoUrl: merged.logoUrl,
-          primaryColor: merged.primaryColor,
-          accentColor: merged.accentColor,
-          fontFamily: merged.fontFamily,
-          masterPasscode: merged.masterPasscode,
-          isActive: true,
+      await tx
+        .insert(users)
+        .values({
+          institutionId: campus.id,
+          email: admin.email,
+          fullName: admin.fullName,
+          passwordHash,
+          role: 'admin',
+          isApproved: true,
         });
-      } else {
-        await db.update(institutions).set({
-          name: merged.systemName || existingInst[0].name,
-          tagline: merged.systemTagline,
-          logoUrl: merged.logoUrl,
-          primaryColor: merged.primaryColor,
-          accentColor: merged.accentColor,
-          fontFamily: merged.fontFamily,
-          masterPasscode: merged.masterPasscode,
-          updatedAt: new Date(),
-        }).where(eq(institutions.code, instituteCode));
-      }
-    } catch (err) {
-      console.warn('[SiteConfigService] DB sync warning:', err);
-    }
-
-    return {
-      ...merged,
-      masterPasscode: merged.masterPasscode ? '********' : '',
-    };
+      return { instituteCode, institutionId: campus.id };
+    });
   }
 
-  /**
-   * Reset site configuration to unconfigured defaults
-   */
-  static async resetSiteConfig(): Promise<SiteConfigData> {
-    inMemoryConfig = { ...defaultSiteConfigData };
-    try {
-      await db.delete(siteConfigTable).where(eq(siteConfigTable.id, 'default'));
-      await this.updateSiteConfig(defaultSiteConfigData);
-    } catch {
-      // In-memory fallback mode
-    }
-    return inMemoryConfig;
+  static async verifyPasscode(institutionId: string, passcode: string) {
+    const [row] = await db
+      .select({ hash: siteConfigTable.masterPasscode })
+      .from(siteConfigTable)
+      .where(eq(siteConfigTable.institutionId, institutionId));
+    return Boolean(row?.hash && (await comparePassword(passcode, row.hash)));
+  }
+
+  static async update(institutionId: string, patch: z.infer<typeof brandingSchema>, passcode?: string) {
+    const campus = required(
+      (await db.select().from(institutions).where(eq(institutions.id, institutionId)))[0],
+      'Institution not found',
+    );
+    const { modules, ...fields } = patch;
+    const changes = {
+      ...fields,
+      ...(modules ? { modulesJson: JSON.stringify(modules) } : {}),
+      ...(passcode ? { masterPasscode: await hashPassword(passcode) } : {}),
+      updatedAt: new Date(),
+    };
+    await db.transaction(async (tx) => {
+      await tx
+        .insert(siteConfigTable)
+        .values({
+          id: campus.id,
+          institutionId,
+          instituteCode: campus.code,
+          isConfigured: true,
+          systemName: campus.name,
+          modulesJson: JSON.stringify(defaultSiteConfig.modules),
+          ...changes,
+        })
+        .onConflictDoUpdate({ target: siteConfigTable.institutionId, set: changes });
+      if (fields.systemName)
+        await tx
+          .update(institutions)
+          .set({ name: fields.systemName })
+          .where(eq(institutions.id, institutionId));
+    });
+    return this.getSiteConfig(institutionId);
   }
 }

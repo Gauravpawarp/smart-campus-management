@@ -1,106 +1,75 @@
-import { Context } from 'hono';
+import type { Context } from 'hono';
+import { z } from 'zod';
+import { id } from '../lib/validators.js';
+import { SiteConfigService } from '../services/siteConfig.service.js';
 import { AuthService } from '../services/auth.service.js';
-import { registerSchema, loginSchema, refreshTokenSchema, bulkImportStudentsSchema } from '../lib/validators.js';
+import {
+  approvalSchema,
+  bulkImportStudentsSchema,
+  loginSchema,
+  refreshTokenSchema,
+  registerSchema,
+} from '../lib/validators.js';
+import { actor, campusCode } from '../middleware/authMiddleware.js';
 
 export class AuthController {
   static async departments(c: Context) {
-    const userPayload = c.get('user');
-    const departments = await AuthService.getDepartments(userPayload?.institutionId);
-    return c.json({ departments }, 200);
+    return c.json({ departments: await AuthService.departments(campusCode(c)) });
   }
-
   static async register(c: Context) {
-    try {
-      const body = await c.req.json();
-      const validatedData = registerSchema.parse(body);
-      const result = await AuthService.register(validatedData);
-      return c.json({ message: 'User registered successfully', ...result }, 201);
-    } catch (err: any) {
-      if (err.message.includes('already exists')) {
-        return c.json({ error: err.message }, 400);
-      }
-      throw err;
-    }
+    const input = registerSchema.parse(await c.req.json());
+    return c.json(
+      await AuthService.register({
+        ...input,
+        instituteCode: input.instituteCode ?? (input.institutionId ? undefined : campusCode(c)),
+      }),
+      201,
+    );
   }
-
-  static async createUser(c: Context) {
-    try {
-      const creatorPayload = c.get('user');
-      const body = await c.req.json();
-      const validatedData = registerSchema.parse(body);
-      const newUser = await AuthService.createUserByAdminOrHod(validatedData, creatorPayload);
-      return c.json({ message: 'User created successfully', user: newUser }, 201);
-    } catch (err: any) {
-      if (err.message.includes('already exists')) {
-        return c.json({ error: err.message }, 400);
-      }
-      throw err;
-    }
-  }
-
-  static async bulkImportStudents(c: Context) {
-    try {
-      const creatorPayload = c.get('user');
-      const body = await c.req.json();
-      const validatedData = bulkImportStudentsSchema.parse(body);
-      const result = await AuthService.importStudentsBulk(validatedData.students, creatorPayload);
-      return c.json({ message: `Successfully imported ${result.importedCount} students`, ...result }, 201);
-    } catch (err: any) {
-      return c.json({ error: err.message }, 400);
-    }
-  }
-
   static async login(c: Context) {
-    try {
-      const body = await c.req.json();
-      const validatedData = loginSchema.parse(body);
-      const result = await AuthService.login(validatedData);
-      return c.json({ message: 'Login successful', ...result }, 200);
-    } catch (err: any) {
-      if (err.message.includes('Invalid email or password')) {
-        return c.json({ error: err.message }, 401);
-      }
-      if (err.message.includes('pending Admin approval')) {
-        return c.json({ error: err.message }, 403);
-      }
-      throw err;
-    }
+    const input = loginSchema.parse(await c.req.json());
+    return c.json(
+      await AuthService.login({
+        ...input,
+        instituteCode: input.instituteCode ?? (input.institutionId ? undefined : campusCode(c)),
+      }),
+    );
   }
-
+  static async createUser(c: Context) {
+    return c.json(
+      { user: await AuthService.create(registerSchema.parse(await c.req.json()), actor(c)) },
+      201,
+    );
+  }
+  static async bulkImportStudents(c: Context) {
+    const { students } = bulkImportStudentsSchema.parse(await c.req.json());
+    return c.json(await AuthService.importStudents(students, actor(c)), 201);
+  }
   static async getPendingUsers(c: Context) {
-    const userPayload = c.get('user');
-    const pendingUsers = await AuthService.getPendingUsers(userPayload?.institutionId);
-    return c.json({ pendingUsers }, 200);
+    return c.json({ pendingUsers: await AuthService.pending(actor(c)) });
   }
-
   static async approveUser(c: Context) {
-    const userPayload = c.get('user');
-    const body = await c.req.json();
-    const { userId, action } = body;
-    if (!userId || !['approve', 'reject'].includes(action)) {
-      return c.json({ error: 'Invalid parameters. Require userId and action (approve|reject).' }, 400);
-    }
-    const result = await AuthService.approveUser(userId, action, userPayload);
-    return c.json({ message: `User ${action}d successfully`, ...result }, 200);
+    const { userId, action } = approvalSchema.parse(await c.req.json());
+    return c.json(await AuthService.approve(userId, action, actor(c)));
   }
-
   static async refresh(c: Context) {
-    try {
-      const body = await c.req.json();
-      const validatedData = refreshTokenSchema.parse(body);
-      const result = await AuthService.refresh(validatedData.refreshToken);
-      return c.json(result, 200);
-    } catch (err: any) {
-      return c.json({ error: err.message }, 401);
-    }
+    return c.json(await AuthService.refresh(refreshTokenSchema.parse(await c.req.json()).refreshToken));
   }
-
   static async me(c: Context) {
-    const userPayload = c.get('user');
-    if (!userPayload) {
-      return c.json({ error: 'Unauthorized' }, 401);
-    }
-    const user = await AuthService.getUserById(userPayload.userId, userPayload.institutionId);
-    return c.json({ user }, 200);
+    return c.json({ user: c.get('profile') });
+  }
+  static async directory(c: Context) {
+    const user = actor(c);
+    if (['staff', 'faculty'].includes(user.role))
+      await SiteConfigService.requireModule(user.institutionId, 'library');
+    return c.json({ people: await AuthService.directory(user) });
+  }
+  static async assignBadge(c: Context) {
+    const { rfidCardId } = z
+      .object({ rfidCardId: z.string().trim().min(1).max(80) })
+      .parse(await c.req.json());
+    return c.json({
+      student: await AuthService.assignBadge(actor(c), id.parse(c.req.param('id')), rfidCardId),
+    });
   }
 }

@@ -4,7 +4,7 @@ import { Reveal } from '../ui/Reveal';
 
 export const AttendanceFlowSection: React.FC = () => {
   const stages = [
-    { icon: Radio, label: 'RFID / Biometric Tag' },
+    { icon: Radio, label: 'RFID badge' },
     { icon: ScanLine, label: 'Gate Reader' },
     { icon: Cpu, label: 'Smart Campus Core' },
     { icon: Database, label: 'Live Attendance Log' },

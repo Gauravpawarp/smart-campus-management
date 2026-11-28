@@ -18,9 +18,8 @@ export const NavbarSection: React.FC = () => {
   const links = [
     { href: '#overview', label: 'Overview' },
     { href: '#modules', label: 'Modules' },
-    { href: '#ai', label: 'AI Assistant' },
     { href: '#attendance', label: 'Attendance' },
-  ];
+  ].filter(link => link.href !== '#attendance' || siteConfig.modules.some(m => m.id === 'attendance' && m.enabled));
 
   return (
     <header className={`cc-nav ${scrolled ? 'cc-nav--scrolled' : ''}`}>

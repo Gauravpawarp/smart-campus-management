@@ -1,291 +1,363 @@
-import { describe, it, expect } from 'vitest';
-import { app } from '../src/app.js';
-import { db } from '../src/db/client.js';
-import { users } from '../src/db/schema.js';
-import { eq } from 'drizzle-orm';
-
-describe('Smart Campus Core Modules End-to-End Suite', () => {
-  let studentToken: string;
-  let adminToken: string;
-  const suiteInstCode = `E2E_SUITE_${Date.now()}`;
-
-  it('1. Auth Module - Login & Token Generation', async () => {
-    const studentEmail = `student_${Date.now()}@smartcampus.edu`;
-    const adminEmail = `admin_e2e_${Date.now()}@smartcampus.edu`;
-
-    // Student Registration & Token
-    const sReg = await app.request('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: studentEmail,
-        password: 'student123',
-        fullName: 'Student Test',
-        role: 'student',
-        instituteCode: suiteInstCode,
-      }),
-    });
-    expect(sReg.status).toBe(201);
-    const sBody = (await sReg.json()) as any;
-    studentToken = sBody.accessToken;
-
-    // Admin Registration & Token
-    const aReg = await app.request('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: adminEmail,
-        password: 'admin123',
-        fullName: 'Admin Test',
-        role: 'admin',
-        instituteCode: suiteInstCode,
-      }),
-    });
-    
-    expect(aReg.status).toBe(201);
-    const aBody = (await aReg.json()) as any;
-    adminToken = aBody.accessToken;
-    expect(adminToken).toBeDefined();
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createHmac } from 'node:crypto';
+import { campus, person, pass, request, success } from './fixtures.js';
+let c: Awaited<ReturnType<typeof campus>>,
+  student: Awaited<ReturnType<typeof person>>,
+  teacher: typeof student,
+  staff: typeof student,
+  hod: typeof student,
+  faculty: typeof student;
+let sectionId: string, slotId: string;
+const signed = (s: string, key: string) => createHmac('sha256', key).update(s).digest('hex');
+beforeAll(async () => {
+  c = await campus();
+  student = await person(c, 'student', 'Computing', { rfidCardId: 'badge-01' });
+  teacher = await person(c, 'teacher');
+  staff = await person(c, 'staff');
+  hod = await person(c, 'hod');
+  faculty = await person(c, 'faculty');
+  const { course } = await success(
+    '/academic/courses',
+    'POST',
+    { code: 'CS101', title: 'Algorithms', department: 'Computing' },
+    c.admin,
+  );
+  const { section } = await success(
+    '/academic/sections',
+    'POST',
+    { courseId: course.id, facultyId: teacher.id, semester: 'Autumn', academicYear: 2026 },
+    c.admin,
+  );
+  sectionId = section.id;
+  await success('/academic/enrollments', 'POST', { studentId: student.id, sectionId }, c.admin);
+  const { slot } = await success(
+    '/academic/timetable',
+    'POST',
+    { sectionId, roomNumber: 'R1', dayOfWeek: 'Friday', startTime: '09:00', endTime: '10:00' },
+    c.admin,
+  );
+  slotId = slot.id;
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+describe('Campus workflows', () => {
+  it('maps six roles to campus responsibilities', async () => {
+    for (const [token, role] of [
+      [c.admin, 'admin'],
+      [student.token, 'student'],
+      [teacher.token, 'teacher'],
+      [faculty.token, 'faculty'],
+      [staff.token, 'staff'],
+      [hod.token, 'hod'],
+    ]) {
+      expect((await success('/auth/me', 'GET', undefined, token)).user.role).toBe(role);
+    }
+    expect((await request('/fees/invoice', 'POST', {}, hod.token)).status).toBe(403);
+    expect((await request('/analytics/dropout-risk', 'GET', undefined, staff.token)).status).toBe(403);
   });
-
-  it('2. Academic Module - List Courses & Fetch Student Timetable', async () => {
-    // Create a course first
-    await app.request('/api/academic/courses', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        code: `CS-${Date.now().toString().slice(-4)}`,
-        title: 'Data Structures & Algorithms',
-        department: 'Computer Science',
-        credits: 4,
-      }),
-    });
-
-    const cRes = await app.request('/api/academic/courses', {
-      headers: { Authorization: `Bearer ${studentToken}` },
-    });
-    expect(cRes.status).toBe(200);
-    const cBody = (await cRes.json()) as any;
-    expect(cBody.courses).toBeDefined();
-
-    const tRes = await app.request('/api/academic/timetable', {
-      headers: { Authorization: `Bearer ${studentToken}` },
-    });
-    expect(tRes.status).toBe(200);
-    const tBody = (await tRes.json()) as any;
-    expect(tBody.timetable).toBeDefined();
+  it('schedules a section, rejects clashes and publishes a calculated transcript', async () => {
+    const timetable = (await success('/academic/timetable', 'GET', undefined, student.token)).timetable;
+    expect(timetable).toHaveLength(1);
+    expect(timetable[0]).toMatchObject({ courseCode: 'CS101', roomNumber: 'R1' });
+    expect(
+      (
+        await request(
+          '/academic/timetable',
+          'POST',
+          { sectionId, roomNumber: 'R2', dayOfWeek: 'Friday', startTime: '09:30', endTime: '10:15' },
+          c.admin,
+        )
+      ).status,
+    ).toBe(409);
+    const exam = { sectionId, studentId: student.id, examName: 'Practical', score: 82, grade: 'F' };
+    expect((await request('/academic/results', 'POST', exam, faculty.token)).ok).toBe(false);
+    await success('/academic/results', 'POST', exam, teacher.token);
+    const { results } = await success('/academic/results/me', 'GET', undefined, student.token);
+    expect(results).toContainEqual(
+      expect.objectContaining({ examName: 'Practical', grade: 'A', score: '82.00' }),
+    );
   });
-
-  it('3. Attendance Module - Fetch Percentage & RFID Webhook Test', async () => {
-    const attRes = await app.request('/api/attendance/me', {
-      headers: { Authorization: `Bearer ${studentToken}` },
+  it('maps a signed badge scan to a scheduled class and merges roll-call and retries', async () => {
+    const secret = 'isolated-reader-secret';
+    vi.stubEnv(
+      'RFID_READERS_JSON',
+      JSON.stringify({ gate: { instituteCode: c.code, secret, roomNumber: 'R1' } }),
+    );
+    await success(
+      '/auth/students/' + student.id + '/badge',
+      'PUT',
+      { rfidCardId: 'reassigned-badge' },
+      hod.token,
+    );
+    const body = { studentCardId: 'reassigned-badge', timestamp: '2026-11-27T04:00:00Z' };
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(body.timestamp));
+    const scan = () =>
+      success('/attendance/webhook/rfid', 'POST', body, undefined, {
+        'x-reader-id': 'gate',
+        'x-signature': signed(JSON.stringify(body), secret),
+      });
+    const one = await scan(),
+      two = await scan();
+    expect(one.recordId).toBe(two.recordId);
+    expect(two.duplicate).toBe(true);
+    expect((await request('/attendance/webhook/rfid', 'POST', body)).status).toBe(401);
+    clock.mockRestore();
+    const submit = (date: string, status: string) =>
+      success(
+        '/attendance/record',
+        'POST',
+        { sectionId, timetableId: slotId, date, records: [{ studentId: student.id, status }] },
+        teacher.token,
+      );
+    await submit('2026-11-27', 'late');
+    await submit('2026-11-20', 'absent');
+    await submit('2026-11-13', 'excused');
+    const report = await success('/attendance/me', 'GET', undefined, student.token);
+    expect(report.records).toHaveLength(3);
+    expect(report.perCourse[0]).toMatchObject({
+      courseCode: 'CS101',
+      percentage: '50.0%',
+      lowAttendance: true,
     });
-    expect(attRes.status).toBe(200);
-    const attBody = (await attRes.json()) as any;
-    expect(attBody.summary.percentage).toBeDefined();
-
-    // RFID Webhook Ingestion
-    const rfidRes = await app.request('/api/attendance/webhook/rfid', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        studentCardId: 'RFID-CARD-8842',
-        sectionId: '11111111-1111-1111-1111-111111111111',
-      }),
-    });
-    expect(rfidRes.status).toBe(200);
-    const rfidBody = (await rfidRes.json()) as any;
-    expect(rfidBody.mode).toBe('RFID_WEBHOOK_EVENT');
   });
-
-  it('4. Fee & Finance Module - Dues Dashboard & Razorpay Order', async () => {
-    const feeRes = await app.request('/api/fees/me', {
-      headers: { Authorization: `Bearer ${studentToken}` },
+  it('links gateway orders to invoices and issues one receipt for captured payment', async () => {
+    vi.stubEnv('RAZORPAY_KEY_ID', 'rzp_test_fixture');
+    vi.stubEnv('RAZORPAY_KEY_SECRET', 'fixture-payment-key');
+    let captured = false;
+    const calls = vi.fn(async (url: string, options: RequestInit) => {
+      if (url.endsWith('/orders')) {
+        expect(JSON.parse(String(options.body)).amount).toBe(12345);
+        return Response.json({ id: 'order_1', amount: 12345, currency: 'INR' });
+      }
+      return Response.json({
+        id: 'pay_1',
+        order_id: 'order_1',
+        amount: 12345,
+        currency: 'INR',
+        status: captured ? 'captured' : 'authorized',
+      });
     });
-    expect(feeRes.status).toBe(200);
-    const feeBody = (await feeRes.json()) as any;
-    expect(feeBody.fees.length).toBeGreaterThan(0);
-
-    // Razorpay Order Creation
-    const rzpRes = await app.request('/api/fees/razorpay/create-order', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${studentToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ feeId: feeBody.fees[0].id }),
+    vi.stubGlobal('fetch', calls);
+    const { invoice } = await success(
+      '/fees/invoice',
+      'POST',
+      { studentId: student.id, title: 'Library fee', amount: 123.45, dueDate: '2026-12-05' },
+      c.admin,
+    );
+    const order = () => success('/fees/razorpay/create-order', 'POST', { feeId: invoice.id }, student.token);
+    expect((await order()).order.razorpayOrderId).toBe('order_1');
+    await order();
+    expect(calls).toHaveBeenCalledTimes(1);
+    const details = { feeId: invoice.id, razorpayOrderId: 'order_1', razorpayPaymentId: 'pay_1' };
+    expect((await request('/fees/razorpay/verify', 'POST', details, student.token)).status).toBe(400);
+    const payload = { ...details, razorpaySignature: signed('order_1|pay_1', 'fixture-payment-key') };
+    expect((await request('/fees/razorpay/verify', 'POST', payload, student.token)).status).toBe(409);
+    expect((await success('/fees/me', 'GET', undefined, student.token)).fees[0].status).toBe('pending');
+    captured = true;
+    const verify = () => success('/fees/razorpay/verify', 'POST', payload, student.token);
+    expect((await verify()).receiptNumber).toBe((await verify()).receiptNumber);
+    expect((await success('/fees/me', 'GET', undefined, student.token)).fees[0]).toMatchObject({
+      status: 'paid',
+      razorpayPaymentId: 'pay_1',
     });
-    expect(rzpRes.status).toBe(200);
-    const rzpBody = (await rzpRes.json()) as any;
-    expect(rzpBody.order.razorpayOrderId).toBeDefined();
-  });
-
-  it('5. AI Assistant RAG Module - Grounded Query & Not Confident Fallback', async () => {
-    // Grounded Query
-    const aiRes = await app.request('/api/ai/chat', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${studentToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ message: 'What is the attendance criteria policy?' }),
-    });
-    expect(aiRes.status).toBe(200);
-    const aiBody = (await aiRes.json()) as any;
-    expect(aiBody.answer).toContain('75% attendance');
-    expect(aiBody.fallbackTriggered).toBe(false);
-
-    // Fallback Query
-    const fallbackRes = await app.request('/api/ai/chat', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${studentToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ message: 'What is the secret secret formula of krabby patty?' }),
-    });
-    expect(fallbackRes.status).toBe(200);
-    const fbBody = (await fallbackRes.json()) as any;
-    expect(fbBody.fallbackTriggered).toBe(true);
-    expect(fbBody.answer).toContain('not confident');
-  });
-
-  it('6. Hostel & Library Module - Room Availability & Book List', async () => {
-    const roomRes = await app.request('/api/campus/hostel/rooms', {
-      headers: { Authorization: `Bearer ${studentToken}` },
-    });
-    expect(roomRes.status).toBe(200);
-
-    const bookRes = await app.request('/api/campus/library/books', {
-      headers: { Authorization: `Bearer ${studentToken}` },
-    });
-    expect(bookRes.status).toBe(200);
-  });
-
-  it('7. Analytics & Dropout Risk Module - Risk Signals Report', async () => {
-    const riskRes = await app.request('/api/analytics/dropout-risk', {
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
-    expect(riskRes.status).toBe(200);
-    const riskBody = (await riskRes.json()) as any;
-    expect(riskBody.flaggedStudents.length).toBeGreaterThan(0);
-  });
-
-  it('8. Universal Auth & Admin Approval Workflow', async () => {
-    const testEmail = `pendingstudent_${Date.now()}@smartcampus.edu`;
-    // 1. Register a new student (starts as pending)
-    const regRes = await app.request('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: testEmail,
-        password: 'pass1234',
-        fullName: 'Pending Student',
-        role: 'student',
-        department: 'Computer Science',
-        instituteCode: suiteInstCode,
-      }),
-    });
-    expect(regRes.status).toBe(201);
-    const regBody = (await regRes.json()) as any;
-    expect(regBody.requiresApproval).toBe(true);
-
-    // 2. Try to log in with pending user -> should be rejected with 403
-    const blockedRes = await app.request('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: testEmail, password: 'pass1234', instituteCode: suiteInstCode }),
-    });
-    expect(blockedRes.status).toBe(403);
-    const blockedBody = (await blockedRes.json()) as any;
-    expect(blockedBody.error).toContain('pending Admin approval');
-
-    // 3. Admin fetches pending users list
-    const pendingListRes = await app.request('/api/auth/pending-users', {
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
-    expect(pendingListRes.status).toBe(200);
-    const pendingListBody = (await pendingListRes.json()) as any;
-    const targetUser = pendingListBody.pendingUsers.find((u: any) => u.email === testEmail);
-    expect(targetUser).toBeDefined();
-
-    // 4. Admin approves user
-    const approveRes = await app.request('/api/auth/approve-user', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${adminToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ userId: targetUser.id, action: 'approve' }),
-    });
-    expect(approveRes.status).toBe(200);
-
-    // 5. User logs in now -> success 200
-    const approvedLoginRes = await app.request('/api/auth/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: testEmail, password: 'pass1234', instituteCode: suiteInstCode }),
-    });
-    expect(approvedLoginRes.status).toBe(200);
-  });
-
-  it('9. HOD Teacher Creation & Bulk Student CSV Import', async () => {
-    // 1. HOD Register & Login
-    const hodEmail = `hod_${Date.now()}@smartcampus.edu`;
-    const hRegRes = await app.request('/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: hodEmail,
-        password: 'hod123',
-        fullName: 'Dr. HOD Test',
-        role: 'hod',
-        department: 'Computer Science',
-        instituteCode: suiteInstCode,
-      }),
-    });
-    expect(hRegRes.status).toBe(201);
-    const hodBody = (await hRegRes.json()) as any;
-    const hodToken = hodBody.accessToken;
-
-    // 2. HOD creates a Teacher -> auto-assigned to HOD department
-    const createTeacherRes = await app.request('/api/auth/create-user', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${hodToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        email: `shannon_${Date.now()}@smartcampus.edu`,
-        password: 'pass1234',
-        fullName: 'Prof. Claude Shannon',
-        role: 'teacher',
-      }),
-    });
-    expect(createTeacherRes.status).toBe(201);
-    const teacherBody = (await createTeacherRes.json()) as any;
-    expect(teacherBody.user.role).toBe('teacher');
-    expect(teacherBody.user.department).toBe('Computer Science');
-    expect(teacherBody.user.isApproved).toBe(true);
-
-    // 3. HOD bulk imports students
-    const importRes = await app.request('/api/auth/import-students', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${hodToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        students: [
-          { fullName: 'Student Alpha', email: `alpha_${Date.now()}@smartcampus.edu` },
-          { fullName: 'Student Beta', email: `beta_${Date.now()}@smartcampus.edu` },
-          { fullName: 'Student Gamma', email: `gamma_${Date.now()}@smartcampus.edu` },
+    const second = await success(
+      '/fees/invoice',
+      'POST',
+      { studentId: student.id, title: 'Field trip', amount: 50, dueDate: '2027-01-05' },
+      c.admin,
+    );
+    calls.mockImplementation(async (url, options) => {
+      if (options.method === 'POST') throw new TypeError('Connection closed after order creation');
+      expect(new URL(url).searchParams.get('receipt')).toBe(second.invoice.id);
+      return Response.json({
+        items: [
+          { id: 'other_order', receipt: 'different-invoice', amount: 5000, currency: 'INR' },
+          { id: 'recovered_order', receipt: second.invoice.id, amount: 5000, currency: 'INR' },
         ],
-      }),
+      });
     });
-    expect(importRes.status).toBe(201);
-    const importBody = (await importRes.json()) as any;
-    expect(importBody.importedCount).toBe(3);
-    expect(importBody.students[0].department).toBe('Computer Science');
+    const recovered = await success(
+      '/fees/razorpay/create-order',
+      'POST',
+      { feeId: second.invoice.id },
+      student.token,
+    );
+    expect(recovered.order.razorpayOrderId).toBe('recovered_order');
+  });
+  it('ranks stored pgvector chunks for a paraphrase and cites only matching campus documents', async () => {
+    vi.stubEnv('OPENAI_API_KEY', 'test-provider');
+    vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+      const body = JSON.parse(String(options.body));
+      if (url.endsWith('/embeddings'))
+        return Response.json({
+          data: body.input.map((s: string, index: number) => {
+            const embedding = Array<number>(1536).fill(0);
+            embedding[/loan|borrow|keep a text/i.test(s) ? 0 : 1] = 1;
+            return { index, embedding };
+          }),
+        });
+      expect(body.messages[1].content).toContain('14 days');
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: JSON.stringify({ answer: 'You may keep the book for 14 days.', sources: [1] }),
+            },
+          },
+        ],
+      });
+    });
+    const doc = {
+      sourceModule: 'policy',
+      title: 'Loans',
+      content: 'A student may borrow a book for 14 days. '.repeat(60),
+    };
+    const indexed = await success('/ai/index', 'POST', doc, c.admin);
+    expect(indexed.document.chunks).toBeGreaterThan(1);
+    await success('/ai/index', 'POST', doc, c.admin);
+    expect((await success('/ai/documents', 'GET', undefined, c.admin)).documents[0].chunks).toBe(
+      indexed.document.chunks,
+    );
+    const chat = await success('/ai/chat', 'POST', { message: 'How long can I keep a text?' }, student.token);
+    expect(chat.groundedIn[0].title).toBe('Loans');
+    expect(chat.answer).toContain('14 days');
+    expect(
+      (await success('/ai/chat', 'POST', { message: 'Parking fees?' }, student.token)).fallbackTriggered,
+    ).toBe(true);
+    const other = await campus();
+    expect(
+      (await success('/ai/chat', 'POST', { message: 'Can I borrow books?' }, other.admin)).groundedIn,
+    ).toEqual([]);
+  });
+  it('protects the last hostel bed and book copy, including duplicate returns', async () => {
+    const other = await person(c, 'student');
+    const { room } = await success(
+      '/campus/hostel/rooms',
+      'POST',
+      { roomNumber: 'B1', block: 'North', capacity: 1 },
+      c.admin,
+    );
+    const allocate = (studentId: string) =>
+      request('/campus/hostel/allocate', 'POST', { roomId: room.id, studentId }, c.admin);
+    expect(
+      (await Promise.all([allocate(student.id), allocate(other.id)])).map((r) => r.status).sort(),
+    ).toEqual([201, 409]);
+    const { book } = await success(
+      '/campus/library/books',
+      'POST',
+      { title: 'Discrete Mathematics', author: 'Campus Faculty', totalCopies: 1 },
+      c.admin,
+    );
+    const issue = (studentId: string) =>
+      request(
+        '/campus/library/issue',
+        'POST',
+        { bookId: book.id, studentId, dueDate: '2027-01-01' },
+        staff.token,
+      );
+    const responses = await Promise.all([issue(student.id), issue(other.id)]);
+    expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+    const loan = ((await responses.find((r) => r.status === 201)!.json()) as any).result;
+    for (let i = 0; i < 2; i++)
+      await success('/campus/library/return', 'POST', { issueId: loan.id }, faculty.token);
+    expect(
+      (await success('/campus/library/books?q=Discrete', 'GET', undefined, student.token)).books[0]
+        .availableCopies,
+    ).toBe(1);
+    expect(
+      (await success('/campus/hostel/rooms', 'GET', undefined, student.token)).rooms[0].occupiedCount,
+    ).toBe(1);
+  });
+  it('derives risk from attendance or marks and limits the report to the advisor’s scope', async () => {
+    const record = { sectionId, studentId: student.id, examName: 'Practical', score: 32 };
+    await success('/academic/results', 'POST', record, teacher.token);
+    const report = () => success('/analytics/dropout-risk', 'GET', undefined, hod.token);
+    expect((await report()).flaggedStudents[0].reasons).toContain('Mean exam score below 40%');
+    const different = await person(c, 'hod', 'History');
+    expect(
+      (await success('/analytics/dropout-risk', 'GET', undefined, different.token)).flaggedStudents,
+    ).toEqual([]);
+    await success('/academic/results', 'POST', { ...record, score: 82 }, teacher.token);
+    await success(
+      '/attendance/record',
+      'POST',
+      {
+        sectionId,
+        timetableId: slotId,
+        date: '2026-11-20',
+        records: [{ studentId: student.id, status: 'present' }],
+      },
+      teacher.token,
+    );
+    expect((await report()).flaggedStudents).toHaveLength(0);
+    expect(
+      (await success('/analytics/attendance-trends', 'GET', undefined, hod.token)).sectionTrends[0].course,
+    ).toBe('CS101');
+    const before = await success('/analytics/fee-report', 'GET', undefined, c.admin);
+    await success(
+      '/fees/invoice',
+      'POST',
+      { studentId: student.id, title: 'Lab fee', amount: 250, dueDate: '2027-01-01' },
+      c.admin,
+    );
+    const fees = await success('/analytics/fee-report', 'GET', undefined, c.admin);
+    expect(Number(fees.totalPending)).toBe(Number(before.totalPending) + 250);
+    expect(fees.totalCollected).toBe(before.totalCollected);
+  });
+  it('allows HOD approval only for pending department members', async () => {
+    const pending = await success('/auth/register', 'POST', {
+      fullName: 'Pending Teacher',
+      role: 'teacher',
+      department: 'Computing',
+      email: 'pending@example.edu',
+      password: pass,
+      instituteCode: c.code,
+    });
+    expect(
+      (await success('/auth/pending-users', 'GET', undefined, hod.token)).pendingUsers.map(
+        (u: { id: string }) => u.id,
+      ),
+    ).toContain(pending.user.id);
+    await success('/auth/approve-user', 'POST', { userId: pending.user.id, action: 'approve' }, hod.token);
+    expect(
+      (await request('/auth/approve-user', 'POST', { userId: pending.user.id, action: 'reject' }, hod.token))
+        .status,
+    ).toBe(404);
+    expect(
+      (
+        await success('/auth/login', 'POST', {
+          email: pending.user.email,
+          password: pass,
+          instituteCode: c.code,
+        })
+      ).user.isApproved,
+    ).toBe(true);
+  });
+  it('imports students atomically and supplies unique initial credentials', async () => {
+    const students = [
+      { email: 'import1@example.edu', fullName: 'First Student' },
+      { email: 'import2@example.edu', fullName: 'Second Student' },
+    ];
+    const result = await success('/auth/import-students', 'POST', { students }, hod.token);
+    expect(result.importedCount).toBe(2);
+    expect(result.students[0].department).toBe('Computing');
+    expect(result.credentials[0].password).not.toBe(result.credentials[1].password);
+    const conflict = [{ email: 'rollback@example.edu', fullName: 'Rollback Student' }, students[0]];
+    expect((await request('/auth/import-students', 'POST', { students: conflict }, hod.token)).status).toBe(
+      409,
+    );
+    expect(
+      (
+        await success(
+          '/auth/create-user',
+          'POST',
+          { ...conflict[0], password: pass, role: 'student' },
+          hod.token,
+        )
+      ).user.isApproved,
+    ).toBe(true);
   });
 });

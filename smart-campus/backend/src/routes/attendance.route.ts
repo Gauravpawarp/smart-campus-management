@@ -1,14 +1,12 @@
 import { Hono } from 'hono';
-import { AttendanceController } from '../controllers/attendance.controller.js';
+import { AttendanceController as Attendance } from '../controllers/attendance.controller.js';
+import { AcademicController as Academic } from '../controllers/academic.controller.js';
 import { authMiddleware } from '../middleware/authMiddleware.js';
-
 export const attendanceRoute = new Hono();
-
-// Manual Faculty Entry
-attendanceRoute.post('/record', authMiddleware(['faculty', 'admin']), AttendanceController.recordAttendance);
-
-// Hardware RFID / Biometric Integration Webhook Endpoint (Unprotected / Signature protected)
-attendanceRoute.post('/webhook/rfid', AttendanceController.rfidWebhook);
-
-// Student Attendance Retrieval
-attendanceRoute.get('/me', authMiddleware(), AttendanceController.getStudentAttendance);
+const teach = authMiddleware(['admin', 'teacher', 'faculty'], 'attendance');
+attendanceRoute.post('/record', teach, Attendance.recordAttendance);
+attendanceRoute.get('/timetable', teach, Academic.timetable);
+attendanceRoute.get('/sections/:id/roster', teach, Academic.roster);
+attendanceRoute.get('/session', teach, Attendance.session);
+attendanceRoute.post('/webhook/rfid', Attendance.rfidWebhook);
+attendanceRoute.get('/me', authMiddleware(['student'], 'attendance'), Attendance.getStudentAttendance);

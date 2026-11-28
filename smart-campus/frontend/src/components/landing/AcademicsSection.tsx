@@ -6,7 +6,7 @@ import { Reveal } from '../ui/Reveal';
 export const AcademicsSection: React.FC = () => {
   const cards = [
     { icon: BookOpen, title: 'Adaptive Curriculum', desc: 'Course management & syllabi tracking across departments.' },
-    { icon: Calendar, title: 'Smart Scheduling', desc: 'Conflict-free timetables generated instantly for faculty & students.' },
+    { icon: Calendar, title: 'Smart Scheduling', desc: 'Schedule classes and check for timetable conflicts.' },
     { icon: CreditCard, title: 'Unified Fee Ledger', desc: 'Fee status, online payments, and receipt generation.' },
   ];
 

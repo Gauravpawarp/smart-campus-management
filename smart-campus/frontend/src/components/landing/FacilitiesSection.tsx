@@ -2,13 +2,14 @@ import React from 'react';
 import { TiltCard } from '../ui/TiltCard';
 import { Reveal } from '../ui/Reveal';
 
+import { useSiteConfig } from '../../context/SiteConfigContext';
+
 export const FacilitiesSection: React.FC = () => {
+  const { siteConfig } = useSiteConfig();
   const items = [
-    { title: 'Central Library', desc: 'Curriculum-indexed digital archives & book lending ledger.' },
-    { title: 'Advanced Computing Labs', desc: 'High-performance AI, graphics & software engineering labs.' },
-    { title: 'On-Campus Hostels', desc: 'Room allocations, occupancy tracking & gate pass records.' },
-    { title: 'Campus Auditorium', desc: 'Seminars, placement drives & institutional gatherings.' },
-  ];
+    { id: 'library', title: 'Central Library', desc: 'Catalogue, book loans and returns.' },
+    { id: 'hostel', title: 'On-Campus Hostels', desc: 'Room inventory, capacity and student allocations.' },
+  ].filter(item => siteConfig.modules.some(m => m.id === item.id && m.enabled));
 
   return (
     <section id="facilities" className="cc-section" style={{ background: '#f8fafc' }}>

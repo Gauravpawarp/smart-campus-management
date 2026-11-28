@@ -15,6 +15,20 @@
       "when": 1787548618434,
       "tag": "0001_daffy_lila_cheney",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1795794867426,
+      "tag": "0002_campus_workflows",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795797057539,
+      "tag": "0003_teaching_terms",
+      "breakpoints": true
     }
   ]
 }

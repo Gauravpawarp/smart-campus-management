@@ -1,15 +1,17 @@
 import { Hono } from 'hono';
-import { AuthController } from '../controllers/auth.controller.js';
+import { AuthController as Auth } from '../controllers/auth.controller.js';
 import { authMiddleware } from '../middleware/authMiddleware.js';
 
 export const authRoute = new Hono();
-
-authRoute.get('/departments', AuthController.departments);
-authRoute.post('/register', AuthController.register);
-authRoute.post('/login', AuthController.login);
-authRoute.post('/refresh', AuthController.refresh);
-authRoute.get('/me', authMiddleware(), AuthController.me);
-authRoute.get('/pending-users', authMiddleware(['admin', 'hod']), AuthController.getPendingUsers);
-authRoute.post('/approve-user', authMiddleware(['admin', 'hod']), AuthController.approveUser);
-authRoute.post('/create-user', authMiddleware(['admin', 'hod']), AuthController.createUser);
-authRoute.post('/import-students', authMiddleware(['admin', 'hod']), AuthController.bulkImportStudents);
+const managers = authMiddleware(['admin', 'hod']);
+authRoute.get('/departments', Auth.departments);
+authRoute.post('/register', Auth.register);
+authRoute.post('/login', Auth.login);
+authRoute.post('/refresh', Auth.refresh);
+authRoute.get('/me', authMiddleware(), Auth.me);
+authRoute.get('/pending-users', managers, Auth.getPendingUsers);
+authRoute.post('/approve-user', managers, Auth.approveUser);
+authRoute.post('/create-user', managers, Auth.createUser);
+authRoute.post('/import-students', managers, Auth.bulkImportStudents);
+authRoute.get('/directory', authMiddleware(['admin', 'hod', 'faculty', 'staff']), Auth.directory);
+authRoute.put('/students/:id/badge', authMiddleware(['admin', 'hod'], 'attendance'), Auth.assignBadge);
