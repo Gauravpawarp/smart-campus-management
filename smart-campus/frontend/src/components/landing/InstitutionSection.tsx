@@ -4,11 +4,7 @@ import { TiltCard } from '../ui/TiltCard';
 import { Reveal } from '../ui/Reveal';
 
 export const InstitutionSection: React.FC = () => {
-  const stats = [
-    { value: '128K+', label: 'Active identities synced' },
-    { value: '99.98%', label: 'Core uptime, real time' },
-    { value: '3.2ms', label: 'Neural query latency' },
-  ];
+  const stats = [{ value: '6', label: 'Campus roles' }, { value: '75%', label: 'Attendance threshold' }];
 
   return (
     <section id="institution" className="cc-section">
@@ -33,7 +29,7 @@ export const InstitutionSection: React.FC = () => {
           <TiltCard className="cc-glass cc-institution-panel">
             <ShieldCheck size={32} strokeWidth={1.8} color="#059669" />
             <p style={{ color: '#0f172a', fontWeight: 600 }}>
-              Zero-trust role identity core with instant Admin approval workflows for new faculty and students.
+              Administrators review registrations before new students and faculty can access campus records.
             </p>
           </TiltCard>
         </Reveal>

@@ -1,8 +1,8 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 
 // https://vitejs.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   server: {
     port: 5173,
@@ -15,9 +15,9 @@ export default defineConfig({
     },
     proxy: {
       '/api': {
-        target: 'http://localhost:3000',
+        target: loadEnv(mode, process.cwd(), 'CAMPUS_API_TARGET').CAMPUS_API_TARGET || 'http://127.0.0.1:3000',
         changeOrigin: true,
       },
     },
   },
-});
+}));

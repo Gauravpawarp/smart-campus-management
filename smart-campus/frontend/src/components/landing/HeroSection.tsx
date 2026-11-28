@@ -12,7 +12,7 @@ export const HeroSection: React.FC = () => {
       <div className="cc-container">
         <div style={{ maxWidth: '840px', margin: '0 auto', textAlign: 'center' }}>
           {/* Eyebrow badge */}
-          <div
+          {siteConfig.heroBadgeText && <div
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -30,7 +30,7 @@ export const HeroSection: React.FC = () => {
           >
             <Sparkles size={14} color={siteConfig.primaryColor} />
             <span>{siteConfig.heroBadgeText}</span>
-          </div>
+          </div>}
 
           {/* Hero Title */}
           <h1
@@ -106,8 +106,8 @@ export const HeroSection: React.FC = () => {
               <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600, marginTop: '2px' }}>Role Governance</div>
             </div>
             <div style={{ textAlign: 'center' }}>
-              <div style={{ fontSize: '24px', fontWeight: 800, color: '#7c3aed' }}>AI-Powered</div>
-              <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600, marginTop: '2px' }}>Campus Assistant</div>
+              <div style={{ fontSize: '24px', fontWeight: 800, color: '#7c3aed' }}>Online</div>
+              <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600, marginTop: '2px' }}>Campus Services</div>
             </div>
           </div>
         </div>

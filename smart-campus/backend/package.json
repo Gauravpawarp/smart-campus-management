@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
-    "start": "node dist/index.js",
+    "start": "node dist/src/index.js",
+    "dev:isolated": "cross-env NODE_ENV=development CAMPUS_ISOLATED=1 tsx src/index.ts",
     "db:generate": "tsx src/db/generate.ts",
     "db:migrate": "tsx src/db/run_migrations.ts",
     "db:push": "cross-env DB_MODE=push tsx src/db/run_migrations.ts",
@@ -26,6 +27,8 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-pgvector": "^0.1.1",
     "@types/bcryptjs": "^2.4.6",
     "@types/jsonwebtoken": "^9.0.9",
     "@types/node": "^22.13.1",

@@ -1,44 +1,23 @@
-import { Context } from 'hono';
-import { FeesService } from '../services/fees.service.js';
-import { createFeeInvoiceSchema, razorpayVerifySchema } from '../lib/validators.js';
-
+import type { Context } from 'hono';
+import { z } from 'zod';
+import { FeesService as Fees } from '../services/fees.service.js';
+import { id, createFeeInvoiceSchema, razorpayVerifySchema } from '../lib/validators.js';
+import { actor } from '../middleware/authMiddleware.js';
 export class FeesController {
   static async getStudentFees(c: Context) {
-    const userPayload = c.get('user');
-    const feeRecords = await FeesService.getStudentFees(userPayload.userId, userPayload.institutionId);
-    return c.json({ fees: feeRecords }, 200);
+    return c.json({ fees: await Fees.getStudentFees(actor(c)) });
   }
-
   static async createRazorpayOrder(c: Context) {
-    const userPayload = c.get('user');
-    const { feeId } = await c.req.json();
-    const order = await FeesService.createRazorpayOrder(feeId, userPayload.userId, userPayload.institutionId);
-    return c.json({ order }, 200);
+    const { feeId } = z.object({ feeId: id }).parse(await c.req.json());
+    return c.json({ order: await Fees.createRazorpayOrder(actor(c), feeId) });
   }
-
   static async verifyPayment(c: Context) {
-    const userPayload = c.get('user');
-    const body = await c.req.json();
-    const validated = razorpayVerifySchema.parse(body);
-    const result = await FeesService.verifyPayment(
-      validated.feeId,
-      userPayload.userId,
-      validated.razorpayOrderId,
-      validated.razorpayPaymentId,
-      validated.razorpaySignature,
-      userPayload.institutionId
-    );
-    return c.json(result, 200);
+    return c.json(await Fees.verifyPayment(actor(c), razorpayVerifySchema.parse(await c.req.json())));
   }
-
   static async createFeeInvoice(c: Context) {
-    const userPayload = c.get('user');
-    const body = await c.req.json();
-    const validated = createFeeInvoiceSchema.parse(body);
-    const invoice = await FeesService.createFeeInvoice({
-      ...validated,
-      institutionId: userPayload?.institutionId,
-    });
-    return c.json({ message: 'Fee invoice created successfully', invoice }, 201);
+    return c.json(
+      { invoice: await Fees.createFeeInvoice(actor(c), createFeeInvoiceSchema.parse(await c.req.json())) },
+      201,
+    );
   }
 }

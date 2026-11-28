@@ -1,16 +1,17 @@
 import { Hono } from 'hono';
-import { AcademicController } from '../controllers/academic.controller.js';
+import { AcademicController as Academic } from '../controllers/academic.controller.js';
 import { authMiddleware } from '../middleware/authMiddleware.js';
-
 export const academicRoute = new Hono();
-
-// Course Endpoints
-academicRoute.get('/courses', authMiddleware(), AcademicController.getCourses);
-academicRoute.post('/courses', authMiddleware(['admin', 'faculty']), AcademicController.createCourse);
-
-// Timetable Endpoints
-academicRoute.get('/timetable', authMiddleware(), AcademicController.getTimetable);
-
-// Exam Results Endpoints
-academicRoute.post('/results', authMiddleware(['admin', 'faculty']), AcademicController.publishResult);
-academicRoute.get('/results/me', authMiddleware(), AcademicController.getStudentResults);
+const read = authMiddleware(['admin', 'hod', 'teacher', 'faculty', 'student'], 'academics');
+const admin = authMiddleware(['admin'], 'academics');
+const teach = authMiddleware(['admin', 'faculty', 'teacher'], 'academics');
+academicRoute.get('/courses', read, Academic.courses);
+academicRoute.post('/courses', authMiddleware(['admin', 'faculty'], 'academics'), Academic.createCourse);
+academicRoute.get('/sections', read, Academic.sections);
+academicRoute.post('/sections', admin, Academic.createSection);
+academicRoute.get('/sections/:id/roster', teach, Academic.roster);
+academicRoute.post('/enrollments', admin, Academic.enroll);
+academicRoute.get('/timetable', read, Academic.timetable);
+academicRoute.post('/timetable', admin, Academic.schedule);
+academicRoute.post('/results', teach, Academic.publish);
+academicRoute.get('/results/me', authMiddleware(['student'], 'academics'), Academic.results);

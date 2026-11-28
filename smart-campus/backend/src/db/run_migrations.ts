@@ -1,4 +1,4 @@
-import { db, pool } from './client.js';
+import { db, pool } from './postgres.js';
 import { migrate } from 'drizzle-orm/node-postgres/migrator';
 
 const mode = process.env.DB_MODE ?? 'migrate';

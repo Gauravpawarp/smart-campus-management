@@ -1,239 +1,307 @@
+import { and, eq, exists, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { db } from '../db/client.js';
-import { courses, sections, enrollments, timetables, examResults, users } from '../db/schema.js';
-import { eq, and } from 'drizzle-orm';
+import {
+  users,
+  sections,
+  courses,
+  timetables,
+  enrollments,
+  examResults,
+  institutions,
+} from '../db/schema.js';
+import { fail, required } from '../lib/errors.js';
+import type { TokenPayload } from '../lib/jwt.js';
+import {
+  createCourseSchema,
+  createSectionSchema,
+  timetableSchema,
+  publishResultSchema,
+} from '../lib/validators.js';
+import { letterGrade } from '../lib/policy.js';
+import { SiteConfigService } from './siteConfig.service.js';
 
-// In-memory tenant-aware fallback store
-const sampleCourses: Array<any> = [
-  {
-    id: 'c1111111-1111-1111-1111-111111111111',
-    code: 'CS101',
-    title: 'Data Structures & Algorithms',
-    description: 'Core computer science algorithms, complexity analysis, trees, dynamic programming.',
-    credits: 4,
-    department: 'Computer Science',
-    createdAt: new Date(),
-  },
-  {
-    id: 'c2222222-2222-2222-2222-222222222222',
-    code: 'CS202',
-    title: 'Database Management Systems',
-    description: 'Relational model, SQL, transactions, indexing, PostgreSQL & normalization.',
-    credits: 3,
-    department: 'Computer Science',
-    createdAt: new Date(),
-  },
-  {
-    id: 'c3333333-3333-3333-3333-333333333333',
-    code: 'EC301',
-    title: 'Embedded Microcontrollers',
-    description: 'ARM Cortex architecture, GPIO, interrupt handling, real-time operating systems.',
-    credits: 4,
-    department: 'Electronics',
-    createdAt: new Date(),
-  },
-];
-
-const sampleTimetables = [
-  {
-    id: 't1111111-1111-1111-1111-111111111111',
-    courseCode: 'CS101',
-    courseTitle: 'Data Structures & Algorithms',
-    dayOfWeek: 'Monday',
-    startTime: '09:00',
-    endTime: '10:30',
-    roomNumber: 'Lab 201 - CS Wing',
-    facultyName: 'Dr. Alan Turing',
-  },
-  {
-    id: 't2222222-2222-2222-2222-222222222222',
-    courseCode: 'CS202',
-    courseTitle: 'Database Management Systems',
-    dayOfWeek: 'Wednesday',
-    startTime: '11:00',
-    endTime: '12:30',
-    roomNumber: 'Auditorium B',
-    facultyName: 'Dr. Edgar Codd',
-  },
-  {
-    id: 't3333333-3333-3333-3333-333333333333',
-    courseCode: 'EC301',
-    courseTitle: 'Embedded Microcontrollers',
-    dayOfWeek: 'Friday',
-    startTime: '14:00',
-    endTime: '16:00',
-    roomNumber: 'Electronics Hardware Lab 1',
-    facultyName: 'Prof. Margaret Hamilton',
-  },
-];
-
-const sampleExamResults = [
-  {
-    id: 'e1111111-1111-1111-1111-111111111111',
-    courseCode: 'CS101',
-    courseTitle: 'Data Structures & Algorithms',
-    examName: 'Midterm Examination',
-    score: '92.50',
-    grade: 'A+',
-    remarks: 'Excellent performance in graph algorithms',
-    createdAt: new Date(),
-  },
-  {
-    id: 'e2222222-2222-2222-2222-222222222222',
-    courseCode: 'CS202',
-    courseTitle: 'Database Management Systems',
-    examName: 'Midterm Examination',
-    score: '88.00',
-    grade: 'A',
-    remarks: 'Strong SQL query optimization skills',
-    createdAt: new Date(),
-  },
-];
-
-export class AcademicService {
-  /**
-   * List all offered courses scoped to institution
-   */
-  static async getAllCourses(institutionId?: string, department?: string) {
-    try {
-      const conditions = [];
-      if (institutionId) conditions.push(eq(courses.institutionId, institutionId));
-      if (department) conditions.push(eq(courses.department, department));
-
-      if (conditions.length > 0) {
-        const result = await db.select().from(courses).where(and(...conditions));
-        if (result.length > 0) return result;
-      } else {
-        const result = await db.select().from(courses);
-        if (result.length > 0) return result;
-      }
-      return sampleCourses.filter((c) => !department || c.department.toLowerCase() === department.toLowerCase());
-    } catch {
-      if (department) {
-        return sampleCourses.filter((c) => c.department.toLowerCase() === department.toLowerCase());
-      }
-      return sampleCourses;
-    }
-  }
-
-  /**
-   * Create a new course catalog entry scoped to institution
-   */
-  static async createCourse(input: {
-    code: string;
-    title: string;
-    description?: string;
-    credits: number;
-    department: string;
-    institutionId?: string;
-  }) {
-    try {
-      const inserted = await db.insert(courses).values({
-        code: input.code,
-        title: input.title,
-        description: input.description,
-        credits: input.credits,
-        department: input.department,
-        institutionId: input.institutionId,
-      }).returning();
-      return inserted[0];
-    } catch {
-      const newCourse = {
-        id: crypto.randomUUID(),
-        ...input,
-        description: input.description || '',
-        createdAt: new Date(),
-      };
-      sampleCourses.push(newCourse);
-      return newCourse;
-    }
-  }
-
-  /**
-   * Get weekly class timetable for a student or faculty scoped to institution
-   */
-  static async getTimetable(userId: string, institutionId?: string) {
-    try {
-      const userSections = await db
-        .select()
-        .from(enrollments)
+export async function requireStudent(studentId: string, institutionId: string) {
+  return required(
+    (
+      await db
+        .select({ id: users.id })
+        .from(users)
         .where(
-          institutionId
-            ? and(eq(enrollments.studentId, userId), eq(enrollments.institutionId, institutionId))
-            : eq(enrollments.studentId, userId)
-        );
-
-      if (userSections.length > 0) {
-        const sectionIds = userSections.map((s) => s.sectionId);
-        const results = await db.select().from(timetables);
-        const matched = results.filter((t) => sectionIds.includes(t.sectionId));
-        if (matched.length > 0) return matched;
-      }
-      return sampleTimetables;
-    } catch {
-      return sampleTimetables;
-    }
+          and(
+            eq(users.id, studentId),
+            eq(users.institutionId, institutionId),
+            eq(users.role, 'student'),
+            eq(users.isApproved, true),
+          ),
+        )
+    )[0],
+    'Approved student not found',
+  );
+}
+export function sectionScope(actor: TokenPayload) {
+  const tenant = eq(sections.institutionId, actor.institutionId);
+  if (actor.role === 'student')
+    return and(
+      tenant,
+      exists(
+        db
+          .select({ id: enrollments.id })
+          .from(enrollments)
+          .where(
+            and(
+              eq(enrollments.sectionId, sections.id),
+              eq(enrollments.institutionId, actor.institutionId),
+              eq(enrollments.studentId, actor.userId),
+            ),
+          ),
+      ),
+    );
+  if (actor.role === 'teacher' || actor.role === 'faculty')
+    return and(tenant, eq(sections.facultyId, actor.userId));
+  if (actor.role === 'hod') return and(tenant, eq(courses.department, actor.department ?? ''));
+  return tenant;
+}
+const sectionFields = {
+  id: sections.id,
+  courseId: courses.id,
+  courseCode: courses.code,
+  courseTitle: courses.title,
+  department: courses.department,
+  facultyId: users.id,
+  facultyName: users.fullName,
+  semester: sections.semester,
+  academicYear: sections.academicYear,
+  startsOn: sql<string>`coalesce(${sections.startsOn},make_date(${sections.academicYear},1,1))::text`,
+  endsOn: sql<string>`coalesce(${sections.endsOn},make_date(${sections.academicYear},12,31))::text`,
+};
+export class AcademicService {
+  static listSections(actor: TokenPayload, sectionId?: string) {
+    return db
+      .select(sectionFields)
+      .from(sections)
+      .innerJoin(
+        courses,
+        and(eq(courses.id, sections.courseId), eq(courses.institutionId, actor.institutionId)),
+      )
+      .innerJoin(users, and(eq(users.id, sections.facultyId), eq(users.institutionId, actor.institutionId)))
+      .where(and(sectionScope(actor), sectionId ? eq(sections.id, sectionId) : undefined))
+      .orderBy(courses.code, sections.semester);
   }
-
-  /**
-   * Publish student exam result scoped to institution
-   */
-  static async publishResult(input: {
-    studentId: string;
-    courseId: string;
-    examName: string;
-    score: number;
-    grade: string;
-    remarks?: string;
-    institutionId?: string;
-  }) {
-    try {
-      const inserted = await db
+  static async section(actor: TokenPayload, sectionId: string) {
+    return required(
+      (await this.listSections(actor, sectionId))[0],
+      'Section not found or outside your assignment',
+    );
+  }
+  static courses(actor: TokenPayload, department?: string) {
+    return db
+      .select()
+      .from(courses)
+      .where(
+        and(
+          eq(courses.institutionId, actor.institutionId),
+          department ? eq(courses.department, department) : undefined,
+        ),
+      )
+      .orderBy(courses.code);
+  }
+  static async createCourse(actor: TokenPayload, input: z.infer<typeof createCourseSchema>) {
+    return (
+      await db
+        .insert(courses)
+        .values({ ...input, institutionId: actor.institutionId })
+        .returning()
+    )[0];
+  }
+  static async createSection(actor: TokenPayload, input: z.infer<typeof createSectionSchema>) {
+    required(
+      (
+        await db
+          .select()
+          .from(courses)
+          .where(and(eq(courses.id, input.courseId), eq(courses.institutionId, actor.institutionId)))
+      )[0],
+      'Course not found',
+    );
+    required(
+      (
+        await db
+          .select()
+          .from(users)
+          .where(
+            and(
+              eq(users.id, input.facultyId),
+              eq(users.institutionId, actor.institutionId),
+              inArray(users.role, ['faculty', 'teacher']),
+              eq(users.isApproved, true),
+            ),
+          )
+      )[0],
+      'Approved instructor not found',
+    );
+    return (
+      await db
+        .insert(sections)
+        .values({ ...input, institutionId: actor.institutionId })
+        .returning()
+    )[0];
+  }
+  static async enroll(actor: TokenPayload, sectionId: string, studentId: string) {
+    const section = await this.section(actor, sectionId);
+    await requireStudent(studentId, actor.institutionId);
+    return db.transaction(async (tx) => {
+      await tx
+        .select({ id: institutions.id })
+        .from(institutions)
+        .where(eq(institutions.id, actor.institutionId))
+        .for('update');
+      const clash =
+        await tx.execute(sql`select 1 from timetables target join timetables occupied on occupied.day_of_week=target.day_of_week
+        and occupied.start_time<target.end_time and occupied.end_time>target.start_time
+        join sections s on s.id=occupied.section_id join enrollments e on e.section_id=s.id
+        where target.section_id=${sectionId} and s.id<>${sectionId} and coalesce(s.starts_on,make_date(s.academic_year,1,1))<=${section.endsOn}::date
+        and coalesce(s.ends_on,make_date(s.academic_year,12,31))>=${section.startsOn}::date and s.institution_id=${actor.institutionId} and e.student_id=${studentId} limit 1`);
+      if (clash.rows.length) fail(409, 'The student already has a class at this time');
+      const inserted = await tx
+        .insert(enrollments)
+        .values({ sectionId, studentId, institutionId: actor.institutionId })
+        .onConflictDoNothing()
+        .returning();
+      if (!inserted.length) fail(409, 'Student is already enrolled');
+      return inserted[0];
+    });
+  }
+  static async schedule(actor: TokenPayload, input: z.infer<typeof timetableSchema>) {
+    const section = await this.section(actor, input.sectionId);
+    return db.transaction(async (tx) => {
+      await tx
+        .select({ id: institutions.id })
+        .from(institutions)
+        .where(eq(institutions.id, actor.institutionId))
+        .for('update');
+      const clashes = await tx.execute(sql`select t.id from timetables t join sections s on s.id=t.section_id
+        where t.institution_id=${actor.institutionId} and coalesce(s.starts_on,make_date(s.academic_year,1,1))<=${section.endsOn}::date
+          and coalesce(s.ends_on,make_date(s.academic_year,12,31))>=${section.startsOn}::date
+          and t.day_of_week=${input.dayOfWeek} and t.start_time<${input.endTime} and t.end_time>${input.startTime}
+          and (lower(t.room_number)=lower(${input.roomNumber}) or s.faculty_id=${section.facultyId} or s.id=${section.id}
+            or exists(select 1 from enrollments a join enrollments b on a.student_id=b.student_id
+              where a.section_id=s.id and b.section_id=${section.id})) limit 1`);
+      if (clashes.rows.length) fail(409, 'Timetable conflict for this room, instructor or enrolled group');
+      return (
+        await tx
+          .insert(timetables)
+          .values({ ...input, institutionId: actor.institutionId })
+          .returning()
+      )[0];
+    });
+  }
+  static timetable(actor: TokenPayload) {
+    return db
+      .select({
+        id: timetables.id,
+        sectionId: sections.id,
+        courseCode: courses.code,
+        courseTitle: courses.title,
+        facultyName: users.fullName,
+        semester: sections.semester,
+        academicYear: sections.academicYear,
+        startsOn: sectionFields.startsOn,
+        endsOn: sectionFields.endsOn,
+        roomNumber: timetables.roomNumber,
+        dayOfWeek: timetables.dayOfWeek,
+        startTime: timetables.startTime,
+        endTime: timetables.endTime,
+      })
+      .from(timetables)
+      .innerJoin(sections, eq(timetables.sectionId, sections.id))
+      .innerJoin(courses, eq(courses.id, sections.courseId))
+      .innerJoin(users, eq(users.id, sections.facultyId))
+      .where(and(sectionScope(actor), eq(timetables.institutionId, actor.institutionId)))
+      .orderBy(timetables.dayOfWeek, timetables.startTime);
+  }
+  static async roster(actor: TokenPayload, sectionId: string) {
+    await this.section(actor, sectionId);
+    return db
+      .select({ id: users.id, fullName: users.fullName, studentId: users.studentId })
+      .from(enrollments)
+      .innerJoin(
+        users,
+        and(eq(users.id, enrollments.studentId), eq(users.institutionId, actor.institutionId)),
+      )
+      .where(
+        and(
+          eq(enrollments.sectionId, sectionId),
+          eq(enrollments.institutionId, actor.institutionId),
+          eq(users.isApproved, true),
+        ),
+      )
+      .orderBy(users.fullName);
+  }
+  static async publishResult(actor: TokenPayload, input: z.infer<typeof publishResultSchema>) {
+    const options = await this.listSections(actor, input.sectionId);
+    const matches = options.filter((s) => !input.courseId || s.courseId === input.courseId);
+    if (matches.length !== 1) fail(400, 'Select one of your assigned sections');
+    const section = matches[0];
+    required(
+      (
+        await db
+          .select()
+          .from(enrollments)
+          .where(
+            and(
+              eq(enrollments.sectionId, section.id),
+              eq(enrollments.studentId, input.studentId),
+              eq(enrollments.institutionId, actor.institutionId),
+            ),
+          )
+      )[0],
+      'Student is not enrolled in this section',
+    );
+    const { academicPolicy } = await SiteConfigService.getSiteConfig(actor.institutionId);
+    const marks = {
+      score: input.score.toFixed(2),
+      grade: letterGrade(input.score, academicPolicy),
+      remarks: input.remarks ?? null,
+    };
+    return (
+      await db
         .insert(examResults)
         .values({
-          institutionId: input.institutionId,
+          ...marks,
           studentId: input.studentId,
-          courseId: input.courseId,
           examName: input.examName,
-          score: input.score.toString(),
-          grade: input.grade,
-          remarks: input.remarks || null,
+          institutionId: actor.institutionId,
+          courseId: section.courseId,
+          sectionId: section.id,
         })
-        .returning();
-      return inserted[0];
-    } catch {
-      const newResult = {
-        id: crypto.randomUUID(),
-        courseCode: 'CS101',
-        courseTitle: 'Data Structures & Algorithms',
-        examName: input.examName,
-        score: input.score.toFixed(2),
-        grade: input.grade,
-        remarks: input.remarks || 'Published grade',
-        institutionId: input.institutionId,
-        createdAt: new Date(),
-      };
-      sampleExamResults.push(newResult);
-      return newResult;
-    }
+        .onConflictDoUpdate({
+          target: [examResults.studentId, examResults.sectionId, examResults.examName],
+          set: marks,
+        })
+        .returning()
+    )[0];
   }
-
-  /**
-   * Get student exam results / grade report scoped to institution
-   */
-  static async getStudentResults(studentId: string, institutionId?: string) {
-    try {
-      const results = await db
-        .select()
-        .from(examResults)
-        .where(
-          institutionId
-            ? and(eq(examResults.studentId, studentId), eq(examResults.institutionId, institutionId))
-            : eq(examResults.studentId, studentId)
-        );
-      if (results.length > 0) return results;
-      return sampleExamResults;
-    } catch {
-      return sampleExamResults;
-    }
+  static transcript(actor: TokenPayload) {
+    return db
+      .select({
+        id: examResults.id,
+        courseCode: courses.code,
+        courseTitle: courses.title,
+        credits: courses.credits,
+        examName: examResults.examName,
+        score: examResults.score,
+        grade: examResults.grade,
+        remarks: examResults.remarks,
+        semester: sections.semester,
+      })
+      .from(examResults)
+      .innerJoin(
+        courses,
+        and(eq(courses.id, examResults.courseId), eq(courses.institutionId, actor.institutionId)),
+      )
+      .leftJoin(sections, eq(sections.id, examResults.sectionId))
+      .where(and(eq(examResults.studentId, actor.userId), eq(examResults.institutionId, actor.institutionId)))
+      .orderBy(courses.code, examResults.examName);
   }
 }

@@ -1,24 +1,27 @@
-import { Context } from 'hono';
+import type { Context } from 'hono';
 import { AiService } from '../services/ai.service.js';
-import { aiChatSchema, indexDocumentSchema } from '../lib/validators.js';
-
+import { aiChatSchema, indexDocumentSchema, id } from '../lib/validators.js';
+import { actor } from '../middleware/authMiddleware.js';
 export class AiController {
   static async chat(c: Context) {
-    const userPayload = c.get('user');
-    const body = await c.req.json();
-    const validated = aiChatSchema.parse(body);
-    const result = await AiService.chat(validated.message, validated.contextModule, userPayload?.institutionId);
-    return c.json(result, 200);
+    const q = aiChatSchema.parse(await c.req.json());
+    return c.json(await AiService.chat(q.message, q.contextModule, actor(c).institutionId));
   }
-
   static async indexDocument(c: Context) {
-    const userPayload = c.get('user');
-    const body = await c.req.json();
-    const validated = indexDocumentSchema.parse(body);
-    const result = await AiService.indexDocument({
-      ...validated,
-      institutionId: userPayload?.institutionId,
-    });
-    return c.json({ message: 'Document indexed into RAG pgvector store successfully', document: result }, 201);
+    return c.json(
+      {
+        document: await AiService.indexDocument(
+          indexDocumentSchema.parse(await c.req.json()),
+          actor(c).institutionId,
+        ),
+      },
+      201,
+    );
+  }
+  static async documents(c: Context) {
+    return c.json({ documents: await AiService.documents(actor(c).institutionId) });
+  }
+  static async reindex(c: Context) {
+    return c.json({ document: await AiService.reindex(actor(c).institutionId, id.parse(c.req.param('id'))) });
   }
 }

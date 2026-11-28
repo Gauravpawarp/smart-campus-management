@@ -1,45 +1,29 @@
-import { Context, Next } from 'hono';
-import { verifyAccessToken, TokenPayload } from '../lib/jwt.js';
+import type { Context, Next } from 'hono';
+import { verifyAccessToken, type TokenPayload } from '../lib/jwt.js';
+import { fail } from '../lib/errors.js';
+import { AuthService } from '../services/auth.service.js';
+import { SiteConfigService } from '../services/siteConfig.service.js';
+import { instituteCode } from '../lib/validators.js';
 
-export interface AuthenticatedContext extends Context {
-  user?: TokenPayload;
+export function campusCode(c: Context) {
+  return instituteCode.parse(c.req.header('x-institute-code') || c.req.query('institute') || 'DEFAULT');
 }
-
-export function authMiddleware(allowedRoles?: ('admin' | 'hod' | 'teacher' | 'faculty' | 'student' | 'staff')[]) {
+export function actor(c: Context): TokenPayload {
+  return c.get('user');
+}
+export function authMiddleware(roles?: TokenPayload['role'][], module?: string) {
   return async (c: Context, next: Next) => {
-    const authHeader = c.req.header('Authorization');
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return c.json({ error: 'Unauthorized: Missing or invalid token format' }, 401);
-    }
-
-    const token = authHeader.split(' ')[1];
-    const payload = verifyAccessToken(token);
-
-    if (!payload) {
-      return c.json({ error: 'Unauthorized: Token is invalid or expired' }, 401);
-    }
-
-    // Role-based access control check
-    if (allowedRoles && allowedRoles.length > 0) {
-      if (!allowedRoles.includes(payload.role)) {
-        return c.json({ error: 'Forbidden: Insufficient permissions for this resource' }, 403);
-      }
-    }
-
-    // Attach user payload and institution context to request context
-    c.set('user', payload);
-    if (payload.institutionId) {
-      c.set('institutionId', payload.institutionId);
-    }
+    const token = c.req.header('Authorization')?.match(/^Bearer (\S+)$/)?.[1];
+    const payload = token && verifyAccessToken(token);
+    if (!payload) fail(401, 'Sign in to continue');
+    const current = await AuthService.current(payload);
+    const requested = c.req.header('x-institute-code');
+    if (requested && requested.toUpperCase() !== current.claims.instituteCode)
+      fail(403, 'This session belongs to a different institution');
+    if (roles && !roles.includes(current.claims.role)) fail(403, 'Insufficient permissions');
+    if (module) await SiteConfigService.requireModule(current.claims.institutionId, module);
+    c.set('user', current.claims);
+    c.set('profile', current.user);
     await next();
   };
-}
-
-export function getTenantContext(c: Context): { user: TokenPayload; institutionId: string } {
-  const user = c.get('user') as TokenPayload | undefined;
-  if (!user) {
-    throw new Error('Authentication required');
-  }
-  const institutionId = user.institutionId || (c.get('institutionId') as string) || 'default-institution-id';
-  return { user, institutionId };
 }

@@ -1,546 +1,243 @@
+import { randomBytes } from 'node:crypto';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
 import { db } from '../db/client.js';
-import { users, institutions, User, NewUser, Institution } from '../db/schema.js';
-import { eq, and, sql } from 'drizzle-orm';
+import { users, institutions, type User } from '../db/schema.js';
 import { hashPassword, comparePassword } from '../lib/password.js';
-import { generateAccessToken, generateRefreshToken, verifyRefreshToken, TokenPayload } from '../lib/jwt.js';
-import { RegisterInput, LoginInput } from '../lib/validators.js';
+import {
+  generateAccessToken,
+  generateRefreshToken,
+  verifyRefreshToken,
+  type TokenPayload,
+} from '../lib/jwt.js';
+import { type RegisterInput, type LoginInput, studentImportSchema } from '../lib/validators.js';
+import { fail, required } from '../lib/errors.js';
+import { lookupInstitution } from './siteConfig.service.js';
 
-// In-memory fallback store for offline/demo development when DB connection is not available
-const inMemoryUsers: Map<string, User> = new Map();
-const inMemoryInstitutions: Map<string, Institution> = new Map();
+function publicUser({ passwordHash, ...user }: User) {
+  return user;
+}
+function claims(user: User, code: string): TokenPayload {
+  return {
+    userId: user.id,
+    institutionId: user.institutionId,
+    instituteCode: code,
+    email: user.email,
+    role: user.role,
+    department: user.department,
+  };
+}
+async function campusFor(input: { instituteCode?: string; institutionId?: string }) {
+  if (input.institutionId) {
+    const [campus] = await db
+      .select()
+      .from(institutions)
+      .where(and(eq(institutions.id, input.institutionId), eq(institutions.isActive, true)));
+    if (!campus || (input.instituteCode && input.instituteCode !== campus.code))
+      fail(404, 'Institution not found');
+    return campus;
+  }
+  return required(await lookupInstitution(input.instituteCode || 'DEFAULT'), 'Institution not found');
+}
+function departmentFor(actor: TokenPayload, department?: string) {
+  if (actor.role !== 'hod') return department;
+  if (!actor.department || (department && actor.department !== department))
+    fail(403, 'Choose a person in your department');
+  return actor.department;
+}
+function directoryScope(actor: TokenPayload) {
+  return and(
+    eq(users.institutionId, actor.institutionId),
+    actor.role === 'hod' ? eq(users.department, departmentFor(actor)!) : undefined,
+  );
+}
 
 export class AuthService {
-  private static readonly defaultDepartments = ['Computer Science', 'AI & DS'];
-
-  private static normalizeDepartmentList(departments: Array<string | null | undefined>) {
-    return Array.from(
-      new Set(
-        departments
-          .map((department) => department?.trim())
-          .filter((department): department is string => Boolean(department))
-      )
-    ).sort((left, right) => left.localeCompare(right));
-  }
-
-  /**
-   * Helper to resolve or create an institution tenant record
-   */
-  static async resolveInstitution(instituteCode?: string, institutionId?: string): Promise<{ id: string; code: string; name: string }> {
-    try {
-      if (institutionId) {
-        const res = await db.select().from(institutions).where(eq(institutions.id, institutionId)).limit(1);
-        if (res.length > 0) return { id: res[0].id, code: res[0].code, name: res[0].name };
-      }
-
-      const code = (instituteCode || 'DEFAULT').toUpperCase();
-      const existing = await db.select().from(institutions).where(eq(institutions.code, code)).limit(1);
-      if (existing.length > 0) {
-        return { id: existing[0].id, code: existing[0].code, name: existing[0].name };
-      }
-
-      // Create new institution tenant
-      const inserted = await db.insert(institutions).values({
-        code,
-        name: code === 'DEFAULT' ? 'Smart Campus University' : `${code} Campus`,
-        tagline: 'Unified Academic & Operational Platform',
-        isActive: true,
-      }).returning();
-
-      return { id: inserted[0].id, code: inserted[0].code, name: inserted[0].name };
-    } catch {
-      // Memory fallback
-      const code = (instituteCode || 'DEFAULT').toUpperCase();
-      let inst = inMemoryInstitutions.get(code);
-      if (!inst) {
-        inst = {
-          id: institutionId || `inst-${code.toLowerCase()}`,
-          name: code === 'DEFAULT' ? 'Smart Campus University' : `${code} Campus`,
-          code,
-          tagline: 'Unified Academic & Operational Platform',
-          logoUrl: '',
-          primaryColor: '#2563eb',
-          accentColor: '#1d4ed8',
-          fontFamily: 'Inter',
-          masterPasscode: '12345',
-          isActive: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
-        inMemoryInstitutions.set(code, inst);
-      }
-      return { id: inst.id, code: inst.code, name: inst.name };
-    }
-  }
-
-  static async getDepartments(institutionId?: string) {
-    try {
-      const query = institutionId
-        ? db.select({ department: users.department }).from(users).where(eq(users.institutionId, institutionId))
-        : db.select({ department: users.department }).from(users);
-
-      const result = await query;
-      return this.normalizeDepartmentList([
-        ...this.defaultDepartments,
-        ...result.map((row) => row.department),
-      ]);
-    } catch {
-      return this.normalizeDepartmentList([
-        ...this.defaultDepartments,
-        ...Array.from(inMemoryUsers.values())
-          .filter((u) => !institutionId || u.institutionId === institutionId)
-          .map((user) => user.department),
-      ]);
-    }
-  }
-
-  /**
-   * Register a new user scoped to an institution tenant
-   */
-  static async register(input: RegisterInput & { instituteCode?: string; institutionId?: string }) {
-    const emailLower = input.email.toLowerCase();
-    const inst = await this.resolveInstitution(input.instituteCode, input.institutionId);
-
-    // Check if user exists in DB or memory fallback within this institution
-    let existingUser: User | undefined;
-    try {
-      const result = await db
-        .select()
-        .from(users)
-        .where(
-          inst.id
-            ? and(eq(users.email, emailLower), eq(users.institutionId, inst.id))
-            : eq(users.email, emailLower)
-        )
-        .limit(1);
-      existingUser = result[0];
-    } catch {
-      existingUser = Array.from(inMemoryUsers.values()).find(
-        (u) => u.email === emailLower && (!inst.id || u.institutionId === inst.id)
-      );
-    }
-
-    if (existingUser) {
-      throw new Error('User with this email already exists');
-    }
-
-    // Enforce Single Admin Per Institution Rule
-    if (input.role === 'admin') {
-      let existingAdminCount = 0;
-      try {
-        const adminCheck = await db
-          .select()
-          .from(users)
-          .where(
-            inst.id
-              ? and(eq(users.role, 'admin'), eq(users.institutionId, inst.id))
-              : eq(users.role, 'admin')
-          )
-          .limit(1);
-        existingAdminCount = adminCheck.length;
-      } catch {
-        existingAdminCount = Array.from(inMemoryUsers.values()).filter(
-          (u) => u.role === 'admin' && (!inst.id || u.institutionId === inst.id)
-        ).length;
-      }
-      if (existingAdminCount > 0) {
-        throw new Error('An Admin account already exists for this institution. Only 1 Admin account is permitted per institution.');
-      }
-    }
-
-    const passwordHash = await hashPassword(input.password);
-    // Admins are auto-approved; students and faculty require admin approval
-    const isApproved = input.role === 'admin';
-
-    let newUser: User;
-
-    try {
-      const inserted = await db
-        .insert(users)
-        .values({
-          institutionId: inst.id,
-          email: emailLower,
-          passwordHash,
-          fullName: input.fullName,
-          role: input.role || 'student',
-          department: input.department || null,
-          studentId: input.studentId || null,
-          employeeId: input.employeeId || null,
-          isApproved,
-        })
-        .returning();
-      newUser = inserted[0];
-    } catch {
-      // Memory fallback if DB unavailable
-      newUser = {
-        id: crypto.randomUUID(),
-        institutionId: inst.id,
-        email: emailLower,
-        passwordHash,
+  static async register(input: RegisterInput) {
+    if (input.role === 'admin') fail(403, 'Create the first administrator in institution setup');
+    if (input.role === 'hod' && !input.department) fail(400, 'A department is required for an HOD');
+    const campus = await campusFor(input);
+    const [user] = await db
+      .insert(users)
+      .values({
+        institutionId: campus.id,
         fullName: input.fullName,
-        role: input.role || 'student',
-        department: input.department || null,
-        studentId: input.studentId || null,
-        employeeId: input.employeeId || null,
-        isApproved,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      inMemoryUsers.set(`${inst.id}:${emailLower}`, newUser);
-    }
-
-    const tokenPayload: TokenPayload = {
-      userId: newUser.id,
-      email: newUser.email,
-      role: newUser.role,
-      department: newUser.department,
-      institutionId: newUser.institutionId || inst.id,
-      instituteCode: inst.code,
-    };
-
-    const accessToken = generateAccessToken(tokenPayload);
-    const refreshToken = generateRefreshToken(tokenPayload);
-
-    const { passwordHash: _, ...userWithoutPassword } = newUser;
-
+        email: input.email,
+        passwordHash: await hashPassword(input.password),
+        role: input.role,
+        department: input.department,
+        employeeId: input.employeeId,
+        studentId: input.studentId,
+        isApproved: false,
+      })
+      .returning();
+    return { user: publicUser(user), requiresApproval: true };
+  }
+  static async login(input: LoginInput) {
+    const campus = await campusFor(input);
+    const [user] = await db
+      .select()
+      .from(users)
+      .where(and(eq(users.institutionId, campus.id), sql`lower(${users.email}) = ${input.email}`));
+    if (!user || !(await comparePassword(input.password, user.passwordHash)))
+      fail(401, 'Invalid email or password');
+    if (!user.isApproved) fail(403, 'Registration is awaiting approval');
+    const payload = claims(user, campus.code);
     return {
-      user: { ...userWithoutPassword, instituteCode: inst.code },
-      accessToken,
-      refreshToken,
-      requiresApproval: !newUser.isApproved,
+      user: { ...publicUser(user), instituteCode: campus.code },
+      accessToken: generateAccessToken(payload),
+      refreshToken: generateRefreshToken(payload),
     };
   }
-
-  /**
-   * Login user with credentials and institution context
-   */
-  static async login(input: LoginInput & { instituteCode?: string; institutionId?: string }) {
-    const emailLower = input.email.toLowerCase();
-
-    let user: User | undefined;
-    try {
-      if (input.institutionId) {
-        const result = await db
-          .select()
-          .from(users)
-          .where(and(eq(users.email, emailLower), eq(users.institutionId, input.institutionId)))
-          .limit(1);
-        user = result[0];
-      } else if (input.instituteCode) {
-        const inst = await this.resolveInstitution(input.instituteCode);
-        const result = await db
-          .select()
-          .from(users)
-          .where(and(eq(users.email, emailLower), eq(users.institutionId, inst.id)))
-          .limit(1);
-        user = result[0];
-      } else {
-        // Find user by email across institutions
-        const result = await db.select().from(users).where(eq(users.email, emailLower)).limit(1);
-        user = result[0];
-      }
-    } catch {
-      user = Array.from(inMemoryUsers.values()).find((u) => u.email === emailLower);
-    }
-
-    if (!user) {
-      user = Array.from(inMemoryUsers.values()).find((u) => u.email === emailLower);
-    }
-
-    if (!user) {
-      throw new Error('Invalid email or password');
-    }
-
-    const isMatch = await comparePassword(input.password, user.passwordHash);
-    if (!isMatch) {
-      throw new Error('Invalid email or password');
-    }
-
-    // Guard: Account approval check
-    if (user.isApproved === false) {
-      throw new Error('Your registration request is pending Admin approval. Please contact administrator.');
-    }
-
-    const tokenPayload: TokenPayload = {
-      userId: user.id,
-      email: user.email,
-      role: user.role,
-      department: user.department,
-      institutionId: user.institutionId,
-    };
-
-    const accessToken = generateAccessToken(tokenPayload);
-    const refreshToken = generateRefreshToken(tokenPayload);
-
-    const { passwordHash: _, ...userWithoutPassword } = user;
-
-    return {
-      user: userWithoutPassword,
-      accessToken,
-      refreshToken,
-    };
-  }
-
-  /**
-   * Fetch all users pending admin approval for the specific institution
-   */
-  static async getPendingUsers(institutionId?: string) {
-    try {
-      const query = institutionId
-        ? db.select().from(users).where(and(eq(users.isApproved, false), eq(users.institutionId, institutionId)))
-        : db.select().from(users).where(eq(users.isApproved, false));
-
-      const dbPending = await query;
-      const memPending = Array.from(inMemoryUsers.values()).filter(
-        (u) => u.isApproved === false && (!institutionId || u.institutionId === institutionId)
+  static async current(payload: TokenPayload) {
+    const [record] = await db
+      .select({ user: users, code: institutions.code })
+      .from(users)
+      .innerJoin(institutions, eq(users.institutionId, institutions.id))
+      .where(
+        and(
+          eq(users.id, payload.userId),
+          eq(users.institutionId, payload.institutionId),
+          eq(users.isApproved, true),
+          eq(institutions.isActive, true),
+        ),
       );
-      const combined = [...dbPending, ...memPending];
-      const uniqueMap = new Map();
-      combined.forEach((u) => uniqueMap.set(u.id, u));
-      return Array.from(uniqueMap.values()).map(({ passwordHash, ...rest }) => rest);
-    } catch {
-      return Array.from(inMemoryUsers.values())
-        .filter((u) => u.isApproved === false && (!institutionId || u.institutionId === institutionId))
-        .map(({ passwordHash, ...rest }) => rest);
-    }
+    if (!record) fail(401, 'Account is unavailable or awaiting approval');
+    return {
+      user: { ...publicUser(record.user), instituteCode: record.code },
+      claims: claims(record.user, record.code),
+    };
   }
-
-  /**
-   * Approve or reject pending user registration with tenant boundary verification
-   */
-  static async approveUser(
-    userId: string,
-    action: 'approve' | 'reject',
-    approverPayload?: TokenPayload
-  ) {
-    try {
-      if (action === 'approve') {
-        if (approverPayload?.institutionId) {
-          await db
+  static async refresh(token: string) {
+    const payload = verifyRefreshToken(token);
+    if (!payload) fail(401, 'Invalid or expired refresh token');
+    return { accessToken: generateAccessToken((await this.current(payload)).claims) };
+  }
+  static pending(actor: TokenPayload) {
+    return db
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        email: users.email,
+        department: users.department,
+        role: users.role,
+      })
+      .from(users)
+      .where(
+        and(
+          directoryScope(actor),
+          eq(users.isApproved, false),
+          actor.role === 'hod' ? inArray(users.role, ['teacher', 'faculty', 'student', 'staff']) : undefined,
+        ),
+      );
+  }
+  static async approve(userId: string, action: 'approve' | 'reject', actor: TokenPayload) {
+    const scope = and(
+      directoryScope(actor),
+      eq(users.id, userId),
+      eq(users.isApproved, false),
+      actor.role === 'hod' ? inArray(users.role, ['teacher', 'faculty', 'student', 'staff']) : undefined,
+    );
+    const rows =
+      action === 'approve'
+        ? await db
             .update(users)
             .set({ isApproved: true, updatedAt: new Date() })
-            .where(and(eq(users.id, userId), eq(users.institutionId, approverPayload.institutionId)));
-        } else {
-          await db.update(users).set({ isApproved: true, updatedAt: new Date() }).where(eq(users.id, userId));
-        }
-      } else {
-        if (approverPayload?.institutionId) {
-          await db
-            .delete(users)
-            .where(and(eq(users.id, userId), eq(users.institutionId, approverPayload.institutionId)));
-        } else {
-          await db.delete(users).where(eq(users.id, userId));
-        }
-      }
-    } catch {
-      // Memory fallback update
-    }
-
-    // Always sync memory map
-    for (const [key, u] of inMemoryUsers.entries()) {
-      if (u.id === userId) {
-        if (action === 'approve') {
-          u.isApproved = true;
-          u.updatedAt = new Date();
-        } else {
-          inMemoryUsers.delete(key);
-        }
-      }
-    }
-
+            .where(scope)
+            .returning({ id: users.id })
+        : await db.delete(users).where(scope).returning({ id: users.id });
+    required(rows[0], 'Pending registration not found');
     return { success: true, userId, action };
   }
-
-  /**
-   * Refresh JWT access token
-   */
-  static async refresh(refreshToken: string) {
-    const payload = verifyRefreshToken(refreshToken);
-    if (!payload) {
-      throw new Error('Invalid or expired refresh token');
-    }
-
-    const newAccessToken = generateAccessToken({
-      userId: payload.userId,
-      email: payload.email,
-      role: payload.role,
-      department: payload.department,
-      institutionId: payload.institutionId,
-      instituteCode: payload.instituteCode,
-    });
-
-    return { accessToken: newAccessToken };
-  }
-
-  /**
-   * Fetch current authenticated user by ID
-   */
-  static async getUserById(userId: string, institutionId?: string) {
-    let user: User | undefined;
-    try {
-      const query = institutionId
-        ? db.select().from(users).where(and(eq(users.id, userId), eq(users.institutionId, institutionId))).limit(1)
-        : db.select().from(users).where(eq(users.id, userId)).limit(1);
-
-      const result = await query;
-      user = result[0];
-    } catch {
-      user = Array.from(inMemoryUsers.values()).find((u) => u.id === userId);
-    }
-
-    if (!user) {
-      user = Array.from(inMemoryUsers.values()).find((u) => u.id === userId);
-    }
-
-    if (!user) {
-      throw new Error('User not found');
-    }
-
-    const { passwordHash: _, ...userWithoutPassword } = user;
-    return userWithoutPassword;
-  }
-
-  /**
-   * Create a user (Teacher, Staff, Student) by Admin or HOD within the same institution
-   */
-  static async createUserByAdminOrHod(
-    input: RegisterInput,
-    creatorPayload: TokenPayload
-  ) {
-    const emailLower = input.email.toLowerCase();
-    const targetInstitutionId = creatorPayload.institutionId || (await this.resolveInstitution()).id;
-
-    // Enforce Single Admin Per Institution Rule
-    if (input.role === 'admin') {
-      let existingAdminCount = 0;
-      try {
-        const adminCheck = await db
-          .select()
-          .from(users)
-          .where(and(eq(users.role, 'admin'), eq(users.institutionId, targetInstitutionId)))
-          .limit(1);
-        existingAdminCount = adminCheck.length;
-      } catch {
-        existingAdminCount = Array.from(inMemoryUsers.values()).filter(
-          (u) => u.role === 'admin' && u.institutionId === targetInstitutionId
-        ).length;
-      }
-      if (existingAdminCount > 0) {
-        throw new Error('An Admin account already exists for this institution. Only 1 Admin account is permitted per institution.');
-      }
-    }
-
-    // Auto-default department to HOD's department if created by an HOD
-    let finalDepartment = input.department;
-    if (creatorPayload.role === 'hod' || !finalDepartment) {
-      finalDepartment = creatorPayload.department || input.department || 'Computer Science';
-    }
-
-    const passwordHash = await hashPassword(input.password);
-    // Accounts created directly by Admin or HOD are auto-approved
-    const isApproved = true;
-
-    let newUser: User;
-    try {
-      const inserted = await db
-        .insert(users)
-        .values({
-          institutionId: targetInstitutionId,
-          email: emailLower,
-          passwordHash,
-          fullName: input.fullName,
-          role: input.role || 'teacher',
-          department: finalDepartment || null,
-          studentId: input.studentId || null,
-          employeeId: input.employeeId || `EMP-${Date.now().toString().slice(-4)}`,
-          isApproved,
-        })
-        .returning();
-      newUser = inserted[0];
-    } catch {
-      newUser = {
-        id: crypto.randomUUID(),
-        institutionId: targetInstitutionId,
-        email: emailLower,
-        passwordHash,
+  static async create(input: RegisterInput, actor: TokenPayload) {
+    if (input.role === 'admin' || (actor.role === 'hod' && input.role === 'hod'))
+      fail(403, 'This role cannot be granted here');
+    const department = departmentFor(actor, input.department);
+    if (input.role === 'hod' && !department) fail(400, 'Choose a department for the HOD');
+    const [row] = await db
+      .insert(users)
+      .values({
+        institutionId: actor.institutionId,
+        department,
+        role: input.role,
+        email: input.email,
         fullName: input.fullName,
-        role: input.role || 'teacher',
-        department: finalDepartment || null,
-        studentId: input.studentId || null,
-        employeeId: input.employeeId || `EMP-${Date.now().toString().slice(-4)}`,
-        isApproved,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      inMemoryUsers.set(`${targetInstitutionId}:${emailLower}`, newUser);
-    }
-
-    const { passwordHash: _, ...userWithoutPassword } = newUser;
-    return userWithoutPassword;
+        passwordHash: await hashPassword(input.password),
+        employeeId: input.employeeId,
+        studentId: input.studentId,
+        rfidCardId: input.rfidCardId,
+        isApproved: true,
+      })
+      .returning();
+    return publicUser(row);
   }
-
-  /**
-   * Bulk import students via CSV/Excel parsed records by Admin or HOD within the same institution
-   */
-  static async importStudentsBulk(
-    studentsList: Array<{ fullName: string; email: string; department?: string; studentId?: string; password?: string }>,
-    creatorPayload: TokenPayload
-  ) {
-    const importedStudents: Array<any> = [];
-    const targetInstitutionId = creatorPayload.institutionId || (await this.resolveInstitution()).id;
-
-    for (const studentData of studentsList) {
-      const emailLower = studentData.email.toLowerCase();
-      let department = studentData.department;
-      if (creatorPayload.role === 'hod' || !department) {
-        department = creatorPayload.department || department || 'Computer Science';
-      }
-
-      const defaultPass = studentData.password || 'Student@123';
-      const passwordHash = await hashPassword(defaultPass);
-      const studentId = studentData.studentId || `STU-${Date.now().toString().slice(-4)}-${Math.floor(Math.random() * 1000)}`;
-
-      let newUser: User;
-      try {
-        const inserted = await db
-          .insert(users)
-          .values({
-            institutionId: targetInstitutionId,
-            email: emailLower,
-            passwordHash,
-            fullName: studentData.fullName,
-            role: 'student',
-            department: department || null,
-            studentId,
-            employeeId: null,
-            isApproved: true,
-          })
-          .returning();
-        newUser = inserted[0];
-      } catch {
-        newUser = {
-          id: crypto.randomUUID(),
-          institutionId: targetInstitutionId,
-          email: emailLower,
-          passwordHash,
-          fullName: studentData.fullName,
-          role: 'student',
-          department: department || null,
-          studentId,
-          employeeId: null,
-          isApproved: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        };
-        inMemoryUsers.set(`${targetInstitutionId}:${emailLower}`, newUser);
-      }
-
-      const { passwordHash: _, ...u } = newUser;
-      importedStudents.push(u);
+  static async importStudents(students: z.infer<typeof studentImportSchema>[], actor: TokenPayload) {
+    const values = [];
+    const credentials: { email: string; password: string }[] = [];
+    for (const student of students) {
+      const password = student.password ?? randomBytes(14).toString('base64url');
+      const department = departmentFor(actor, student.department);
+      values.push({
+        institutionId: actor.institutionId,
+        email: student.email,
+        fullName: student.fullName,
+        department,
+        studentId: student.studentId,
+        rfidCardId: student.rfidCardId,
+        passwordHash: await hashPassword(password),
+        role: 'student' as const,
+        isApproved: true,
+      });
+      if (!student.password) credentials.push({ email: student.email, password });
     }
-
-    return {
-      importedCount: importedStudents.length,
-      students: importedStudents,
-    };
+    const rows = await db
+      .insert(users)
+      .values(values)
+      .returning({ id: users.id, fullName: users.fullName, department: users.department, role: users.role });
+    return { importedCount: rows.length, students: rows, credentials };
+  }
+  static directory(actor: TokenPayload) {
+    return db
+      .select({
+        id: users.id,
+        fullName: users.fullName,
+        studentId: users.studentId,
+        department: users.department,
+        role: users.role,
+      })
+      .from(users)
+      .where(
+        and(
+          directoryScope(actor),
+          eq(users.isApproved, true),
+          ['faculty', 'staff'].includes(actor.role) ? eq(users.role, 'student') : undefined,
+        ),
+      )
+      .orderBy(users.fullName);
+  }
+  static async assignBadge(actor: TokenPayload, studentId: string, rfidCardId: string) {
+    const [student] = await db
+      .update(users)
+      .set({ rfidCardId, updatedAt: new Date() })
+      .where(
+        and(
+          directoryScope(actor),
+          eq(users.id, studentId),
+          eq(users.role, 'student'),
+          eq(users.isApproved, true),
+        ),
+      )
+      .returning({ id: users.id, fullName: users.fullName });
+    return required(student, 'Approved student not found in your scope');
+  }
+  static async departments(code: string) {
+    const campus = await lookupInstitution(code);
+    if (!campus) return [];
+    const rows = await db
+      .selectDistinct({ name: users.department })
+      .from(users)
+      .where(and(eq(users.institutionId, campus.id), eq(users.isApproved, true)))
+      .orderBy(users.department);
+    return rows.flatMap((row) => (row.name ? [row.name] : []));
   }
 }

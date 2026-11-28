@@ -1,37 +1,28 @@
-import { Context } from 'hono';
-import { AttendanceService } from '../services/attendance.service.js';
-import { recordAttendanceSchema, rfidWebhookSchema } from '../lib/validators.js';
-
+import type { Context } from 'hono';
+import { AttendanceService as Attendance } from '../services/attendance.service.js';
+import { actor } from '../middleware/authMiddleware.js';
+import { recordAttendanceSchema, id, isoDate } from '../lib/validators.js';
 export class AttendanceController {
   static async recordAttendance(c: Context) {
-    const userPayload = c.get('user');
-    const body = await c.req.json();
-    const validated = recordAttendanceSchema.parse(body);
-
-    const result = await AttendanceService.recordAttendance(
-      validated.sectionId,
-      validated.date,
-      validated.records,
-      userPayload.userId,
-      userPayload.institutionId
-    );
-    return c.json({ message: 'Attendance recorded successfully', count: result.length, records: result }, 201);
+    const records = await Attendance.record(actor(c), recordAttendanceSchema.parse(await c.req.json()));
+    return c.json({ records, count: records.length }, 201);
   }
-
   static async rfidWebhook(c: Context) {
-    const body = await c.req.json();
-    const validated = rfidWebhookSchema.parse(body);
-    const result = await AttendanceService.handleRfidWebhook(
-      validated.studentCardId,
-      validated.sectionId,
-      validated.timestamp
+    return c.json(
+      await Attendance.scan(await c.req.text(), c.req.header('x-reader-id'), c.req.header('x-signature')),
     );
-    return c.json(result, 200);
   }
-
   static async getStudentAttendance(c: Context) {
-    const userPayload = c.get('user');
-    const data = await AttendanceService.getStudentAttendance(userPayload.userId, userPayload.institutionId);
-    return c.json(data, 200);
+    return c.json(await Attendance.student(actor(c)));
+  }
+  static async session(c: Context) {
+    return c.json({
+      records: await Attendance.session(
+        actor(c),
+        id.parse(c.req.query('sectionId')),
+        id.parse(c.req.query('timetableId')),
+        isoDate.parse(c.req.query('date')),
+      ),
+    });
   }
 }

@@ -1,37 +1,44 @@
 import jwt from 'jsonwebtoken';
+import { z } from 'zod';
+import { roleEnum } from '../db/schema.js';
+import { fail } from './errors.js';
 
-const JWT_SECRET = process.env.JWT_SECRET || 'smart-campus-super-secret-key-2026';
-const REFRESH_SECRET = process.env.REFRESH_TOKEN_SECRET || 'smart-campus-refresh-secret-key-2026';
+const claims = z.object({
+  userId: z.string().uuid(),
+  institutionId: z.string().uuid(),
+  email: z.string().email(),
+  role: z.enum(roleEnum.enumValues),
+  department: z.string().nullable().optional(),
+  instituteCode: z.string().optional(),
+});
+export type TokenPayload = z.infer<typeof claims>;
 
-export interface TokenPayload {
-  userId: string;
-  email: string;
-  role: 'admin' | 'hod' | 'teacher' | 'faculty' | 'student' | 'staff';
-  department?: string | null;
-  institutionId?: string | null;
-  instituteCode?: string | null;
+function secret(kind: 'access' | 'refresh') {
+  const key = process.env[kind === 'access' ? 'JWT_SECRET' : 'REFRESH_TOKEN_SECRET'];
+  if (!key || key.length < 32)
+    fail(503, 'Configure distinct access and refresh signing secrets of at least 32 characters');
+  if (process.env.JWT_SECRET === process.env.REFRESH_TOKEN_SECRET)
+    fail(503, 'Token signing secrets must be distinct');
+  return key;
 }
 
-export function generateAccessToken(payload: TokenPayload): string {
-  return jwt.sign(payload, JWT_SECRET, { expiresIn: '1h' });
+export function generateAccessToken(user: TokenPayload) {
+  return jwt.sign(user, secret('access'), { expiresIn: '1h', algorithm: 'HS256', audience: 'campus-access' });
 }
-
-export function generateRefreshToken(payload: TokenPayload): string {
-  return jwt.sign(payload, REFRESH_SECRET, { expiresIn: '7d' });
+export function generateRefreshToken(user: TokenPayload) {
+  return jwt.sign(user, secret('refresh'), {
+    expiresIn: '7d',
+    algorithm: 'HS256',
+    audience: 'campus-refresh',
+  });
 }
-
-export function verifyAccessToken(token: string): TokenPayload | null {
+function verify(token: string, kind: 'access' | 'refresh'): TokenPayload | null {
+  const key = secret(kind);
   try {
-    return jwt.verify(token, JWT_SECRET) as TokenPayload;
-  } catch (error) {
+    return claims.parse(jwt.verify(token, key, { algorithms: ['HS256'], audience: 'campus-' + kind }));
+  } catch {
     return null;
   }
 }
-
-export function verifyRefreshToken(token: string): TokenPayload | null {
-  try {
-    return jwt.verify(token, REFRESH_SECRET) as TokenPayload;
-  } catch (error) {
-    return null;
-  }
-}
+export const verifyAccessToken = (token: string) => verify(token, 'access');
+export const verifyRefreshToken = (token: string) => verify(token, 'refresh');
