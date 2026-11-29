@@ -41,15 +41,14 @@ Use the same origin as the page that failed, e.g. [database readiness](http://lo
 | Health succeeds but the wrong campus appears   | Open `/landing?institute=YOUR_CODE` and check the institution code on sign-in. |
 | A protected operation returns 403              | Check the account's approval, institution, role and enabled modules.             |
 
-## Run a disposable campus locally
+## Run locally with Supabase
 
 Use Node.js 22 or 24 and npm. From the repository root, run these commands in PowerShell.
 
 ```powershell
 cd smart-campus/backend
 npm.cmd ci
-$env:CAMPUS_SETUP_KEY = Read-Host 'Choose a setup key for this local session'
-npm.cmd run dev:isolated
+npm.cmd run dev
 ```
 
 Open a second terminal in the repository root.
@@ -60,17 +59,17 @@ npm.cmd ci
 npm.cmd run dev
 ```
 
-Open the Vite URL, usually [localhost on port 5173](http://localhost:5173). Choose **Institution settings**, enter an institution code and the setup key, and create the first administrator. After setup, sign in with that administrator’s email and password. A link such as `/landing?institute=ENG` opens a specific college’s public portal.
+Open the Vite URL, usually [localhost on port 5173](http://localhost:5173). Choose **Institution settings**, enter an institution code and the setup key from `backend/.env`, and create the first administrator. After setup, sign in with that administrator’s email and password. A link such as `/landing?institute=ENG` opens a specific college’s public portal.
 
-Isolated mode runs an in-memory PostgreSQL engine with pgvector on the loopback interface. Its accounts and records last for the lifetime of the API process. The regular backend uses `SUPABASE_DATABASE_URL` when set; otherwise, it uses `DATABASE_URL`. This lets a hosted Supabase database be the active store while retaining a local PostgreSQL URL as a fallback.
+The backend connects to `SUPABASE_DATABASE_URL` for all application data. It does not use a local database fallback.
 
-To try the assistant locally, set `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SECRET_KEY` in the backend environment, and create the private `campus-pdfs` bucket in Supabase. Isolated mode is for temporary development: database records and vector indexes disappear when the backend stops even though the original PDFs remain in Supabase. Use persistent PostgreSQL for a live deployment.
+To try the assistant locally, set `CAMPUS_AI_ENABLED=true`, `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SECRET_KEY` in the backend environment, and create the private `campus-pdfs` bucket in Supabase.
 
-## Run with persistent PostgreSQL
+## Supabase database setup
 
-1. Install PostgreSQL with pgcrypto available to that server. Back up the campus database before upgrading. The migration account needs permission to enable pgcrypto.
-2. In `backend`, copy `.env.example` to `.env` for a new installation. Set `SUPABASE_DATABASE_URL` to the Supabase PostgreSQL URI (use `sslmode=require&uselibpqcompat=true` for a direct connection); keep `DATABASE_URL` for local fallback if needed. Set `CAMPUS_SETUP_KEY` and two distinct random secrets of at least 32 characters for `JWT_SECRET` and `REFRESH_TOKEN_SECRET`. To enable the assistant, set `CAMPUS_AI_ENABLED=true`, `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SECRET_KEY`. Create a **private** Supabase Storage bucket named `campus-pdfs` (or set `SUPABASE_STORAGE_BUCKET` to its name). Keep database credentials, the Supabase secret key, and Gemini key on the backend only. Review current [Supabase plan limits](https://supabase.com/pricing) and [Gemini API usage limits](https://ai.google.dev/gemini-api/docs/rate-limits); free quotas and terms can change. Protect the setup key as an operator credential. Existing administrators can manage their own institutions after setup.
-3. From `backend`, run `npm run dev`. Its `predev` hook applies any pending migrations to `SUPABASE_DATABASE_URL` when set, otherwise to `DATABASE_URL`; already-applied migrations are not repeated. For production, apply migrations during deployment, then run `npm run build` and `npm start`.
+1. Use a Supabase PostgreSQL database with pgcrypto available. Back up the campus database before upgrading. The migration account needs permission to enable pgcrypto.
+2. In `backend`, copy `.env.example` to `.env` for a new installation. Set `SUPABASE_DATABASE_URL` to the Supabase PostgreSQL URI (use `sslmode=require&uselibpqcompat=true` for a direct connection). This is the only persistent database used by the regular backend. Set `CAMPUS_SETUP_KEY` and two distinct random secrets of at least 32 characters for `JWT_SECRET` and `REFRESH_TOKEN_SECRET`. To enable the assistant, set `CAMPUS_AI_ENABLED=true`, `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SECRET_KEY`. Create a **private** Supabase Storage bucket named `campus-pdfs` (or set `SUPABASE_STORAGE_BUCKET` to its name). Keep database credentials, the Supabase secret key, and Gemini key on the backend only. Review current [Supabase plan limits](https://supabase.com/pricing) and [Gemini API usage limits](https://ai.google.dev/gemini-api/docs/rate-limits); free quotas and terms can change. Protect the setup key as an operator credential. Existing administrators can manage their own institutions after setup.
+3. From `backend`, run `npm run dev`. Its `predev` hook applies pending migrations to `SUPABASE_DATABASE_URL`; already-applied migrations are not repeated. For production, apply migrations during deployment, then run `npm run build` and `npm start`.
 4. From `frontend`, run `npm run dev` or build with `npm run build`. Serve the production bundle with SPA routing and forward `/api` to the backend. For separate origins, set `VITE_API_URL` at frontend build time and list the browser origins in the backend’s `CORS_ORIGINS`.
 
 Legacy upgrades preserve document text. The migrations associate identifiable legacy records with their institution and reconcile room and book counters. Ambiguous tenant ownership, duplicate active records or impossible stock counts require reconciliation before migration can finish. Existing users sign in again to receive the new audience-scoped tokens.
