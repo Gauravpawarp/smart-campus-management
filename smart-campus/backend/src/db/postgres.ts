@@ -2,9 +2,9 @@ import 'dotenv/config';
 import pg from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import * as schema from './schema.js';
-const connectionString = process.env.SUPABASE_DATABASE_URL || process.env.DATABASE_URL;
+const connectionString = process.env.SUPABASE_DATABASE_URL;
 if (!connectionString)
-  throw new Error('Set SUPABASE_DATABASE_URL or DATABASE_URL for your campus PostgreSQL database');
+  throw new Error('Set SUPABASE_DATABASE_URL for your Supabase PostgreSQL database');
 export const pool = new pg.Pool({
   connectionString,
   max: 10,
