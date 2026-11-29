@@ -9,12 +9,10 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/src/index.js",
-    "dev:isolated": "cross-env NODE_ENV=development CAMPUS_ISOLATED=1 CAMPUS_AI_ENABLED=true tsx src/index.ts",
     "db:generate": "tsx src/db/generate.ts",
     "db:migrate": "tsx src/db/run_migrations.ts",
     "db:push": "cross-env DB_MODE=push tsx src/db/run_migrations.ts",
     "db:studio": "drizzle-kit studio",
-    "db:clear": "tsx src/db/clear_data.ts",
     "test": "vitest run"
   },
   "dependencies": {
