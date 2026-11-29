@@ -4,7 +4,6 @@ import { apiClient, errorMessage } from '../api/client';
 interface Message {
   who: 'You' | 'Assistant';
   text: string;
-  sources?: { title: string; chunk: number }[];
 }
 export function AiChatWidget() {
   const [open, setOpen] = useState(false),
@@ -31,6 +30,7 @@ export function AiChatWidget() {
           role="dialog"
           aria-label="Campus assistant"
           className="chat-panel"
+          id="campus-assistant-panel"
           onKeyDown={(e) => {
             if (e.key === 'Escape') close();
           }}
@@ -47,15 +47,6 @@ export function AiChatWidget() {
               <article key={i} className={m.who === 'You' ? 'from-user' : ''}>
                 <strong>{m.who}</strong>
                 <p>{m.text}</p>
-                {m.sources?.length ? (
-                  <ul>
-                    {m.sources.map((s, j) => (
-                      <li key={j}>
-                        {s.title} · passage {s.chunk}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
               </article>
             ))}
             {busy && <p role="status">Searching campus documents…</p>}
@@ -72,7 +63,7 @@ export function AiChatWidget() {
                 const r = await apiClient.post('/ai/chat', { message: question });
                 setMessages((m) => [
                   ...m,
-                  { who: 'Assistant', text: r.data.answer, sources: r.data.groundedIn },
+                  { who: 'Assistant', text: r.data.answer },
                 ]);
               } catch (e) {
                 setMessages((m) => [...m, { who: 'Assistant', text: errorMessage(e) }]);
@@ -97,8 +88,16 @@ export function AiChatWidget() {
           </form>
         </section>
       ) : (
-        <button className="work-primary" ref={trigger} onClick={() => setOpen(true)}>
-          <MessageSquare size={18} /> Campus assistant
+        <button
+          className="work-primary chat-launcher"
+          ref={trigger}
+          onClick={() => setOpen(true)}
+          aria-label="Open campus assistant"
+          aria-expanded={open}
+          aria-controls="campus-assistant-panel"
+          title="Open campus assistant"
+        >
+          <MessageSquare size={22} />
         </button>
       )}
     </aside>

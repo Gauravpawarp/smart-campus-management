@@ -24,12 +24,19 @@ app.use(
         ? origin
         : '',
     allowHeaders: ['Content-Type', 'Authorization', 'X-Institute-Code', 'X-Master-Passcode'],
-    allowMethods: ['GET', 'POST', 'PUT', 'OPTIONS'],
+    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   }),
 );
 app.use(
   '/api/*',
-  bodyLimit({ maxSize: 2 * 1024 * 1024, onError: (c) => c.json({ error: 'Request exceeds 2 MB' }, 413) }),
+  async (c, next) => {
+    const upload = c.req.method === 'POST' && c.req.path === '/api/ai/documents';
+    if (upload) return next();
+    return bodyLimit({
+      maxSize: 2 * 1024 * 1024,
+      onError: (context) => context.json({ error: 'Request exceeds 2 MB' }, 413),
+    })(c, next);
+  },
 );
 const modules = {
   auth: authRoute,

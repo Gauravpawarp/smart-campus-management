@@ -284,6 +284,8 @@ interface DocumentRecord {
   chunks: number;
   sourceId: string | null;
   pendingId: string | null;
+  documentId?: string;
+  originalFileName?: string;
 }
 export function Documents() {
   const data = useData<{ documents: DocumentRecord[] }>('/ai/documents');
@@ -292,7 +294,40 @@ export function Documents() {
   return (
     <>
       <Status loads={[data]} />
-      <Panel title="Campus documents">
+      <Panel title="Chatbot knowledge base">
+        <p>Upload campus PDFs or index text so the assistant can answer questions using institution-approved material.</p>
+        <TaskForm
+          title="Upload a PDF"
+          submit="Upload and index PDF"
+          run={async (f) => {
+            const file = f.get('file');
+            if (!(file instanceof File)) throw new Error('Select one PDF file to upload');
+            if (file.size > 10 * 1024 * 1024) throw new Error('PDF files must be 10 MB or smaller');
+            const form = new FormData();
+            form.set('sourceModule', val(f, 'pdfModule'));
+            form.set('title', val(f, 'pdfTitle'));
+            form.set('file', file);
+            const r = await apiClient.post('/ai/documents', form);
+            return r.data.document.chunks + ' passages indexed from the PDF.';
+          }}
+        >
+          <Field label="Document title" name="pdfTitle" required maxLength={255} />
+          <Select
+            label="Document type"
+            name="pdfModule"
+            defaultValue="policy"
+            options={words(['policy', 'course', 'timetable', 'fee'])}
+            required
+          />
+          <Field
+            label="PDF file (one per upload)"
+            name="file"
+            type="file"
+            accept=".pdf,application/pdf"
+            required
+          />
+          <p className="full-width">Maximum 10 MB and 120,000 extractable characters. Scanned PDFs require OCR first.</p>
+        </TaskForm>
         <TaskForm
           title="Index a document"
           submit="Index document"
@@ -350,7 +385,7 @@ export function Documents() {
           )}
         </TaskForm>
         <Table
-          headers={['Document', 'Type', 'Passages', 'Index status']}
+          headers={['Document', 'Type', 'Passages', 'Index status', 'PDF']}
           rows={(data.data?.documents ?? []).map((d) => [
             d.title,
             d.sourceModule,
@@ -361,6 +396,11 @@ export function Documents() {
               </Action>
             ) : (
               'Indexed'
+            ),
+            d.documentId ? (
+              <Action run={() => apiClient.delete('/ai/documents/' + d.documentId)}>Delete PDF</Action>
+            ) : (
+              'Text only'
             ),
           ])}
           empty="Index a campus document to make it available to the assistant."

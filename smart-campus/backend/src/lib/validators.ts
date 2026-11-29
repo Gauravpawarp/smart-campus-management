@@ -125,6 +125,10 @@ export const indexDocumentSchema = z.object({
   title: name(255),
   content: name(120000),
 });
+export const pdfDocumentSchema = z.object({
+  sourceModule: name(50),
+  title: name(255),
+});
 export const allocateHostelRoomSchema = z.object({ studentId: id, roomId: id });
 export const roomSchema = z.object({
   roomNumber: name(20),

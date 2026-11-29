@@ -370,9 +370,18 @@
 }
 .chat-dock {
   position: fixed;
-  z-index: 20;
+  z-index: 1100;
   right: clamp(12px, 3vw, 32px);
   bottom: 16px;
+}
+.chat-dock .chat-launcher {
+  width: 58px;
+  height: 58px;
+  min-height: 58px;
+  padding: 0;
+  border-radius: 50%;
+  box-shadow: 0 5px 18px #17335438;
+  animation: chatLauncherIn 220ms ease-out both;
 }
 .chat-panel {
   width: min(370px, calc(100vw - 24px));
@@ -381,6 +390,28 @@
   flex-direction: column;
   box-shadow: 0 6px 36px #13263829;
   overflow: hidden;
+  transform-origin: bottom right;
+  animation: chatPanelIn 200ms ease-out both;
+}
+@keyframes chatLauncherIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes chatPanelIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 .chat-panel header,
 .chat-panel form {
