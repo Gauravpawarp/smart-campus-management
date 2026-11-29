@@ -179,7 +179,7 @@ export const setupSchema = brandingSchema.extend({
   instituteCode,
   systemName: name(255),
   masterPasscode: password,
-  setupKey: name(512),
+  setupKey: name(512).optional(),
   admin: z.object({ email, password, fullName: name(255) }),
 });
 export type RegisterInput = z.infer<typeof registerSchema>;

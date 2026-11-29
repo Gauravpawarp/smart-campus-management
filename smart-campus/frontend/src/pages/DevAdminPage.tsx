@@ -68,8 +68,7 @@ function Setup() {
   return (
     <Panel title="Set up an institution">
       <p>
-        The server operator supplies the setup key. This form creates the institution and its first
-        administrator together.
+        This form creates the institution and its first administrator together.
       </p>
       <TaskForm
         submit="Create institution"
@@ -79,7 +78,6 @@ function Setup() {
           await apiClient.post('/site-config/setup', {
             ...(await branding(f)),
             instituteCode,
-            setupKey: val(f, 'setupKey'),
             masterPasscode: String(f.get('passcode')),
             admin: { email: val(f, 'email'), fullName: val(f, 'name'), password: String(f.get('password')) },
             modules: defaultSiteConfig.modules.map((m) => ({ ...m, enabled: f.has('mod-' + m.id) })),
@@ -96,7 +94,6 @@ function Setup() {
           defaultValue={campusCode === 'DEFAULT' ? '' : campusCode}
           required
         />
-        <Field label="Server setup key" name="setupKey" type="password" required autoComplete="off" />
         <Field label="Administrator name" name="name" required />
         <Field label="Administrator email" name="email" type="email" required />
         <Field
