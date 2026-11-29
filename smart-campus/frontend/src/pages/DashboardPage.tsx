@@ -2,15 +2,17 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth, type Role } from '../context/AuthContext';
 import { useSiteConfig } from '../context/SiteConfigContext';
+import { AiChatWidget } from '../components/AiChatWidget';
 import { Academics } from '../components/workspace/Academics';
 import { Attendance } from '../components/workspace/Attendance';
 import { Fees } from '../components/workspace/Fees';
 import { Hostel, Library } from '../components/workspace/Facilities';
-import { Analytics, People } from '../components/workspace/Management';
+import { Analytics, Documents, People } from '../components/workspace/Management';
 import { RevisionContext } from '../components/workspace/Controls';
 
 const tabs: { id: string; name: string; roles: Role[]; view: React.ComponentType }[] = [
   { id: 'people', name: 'People', roles: ['admin', 'hod'], view: People },
+  { id: 'ai', name: 'AI documents', roles: ['admin'], view: Documents },
   {
     id: 'academics',
     name: 'Academics',
@@ -83,6 +85,7 @@ export function DashboardPage() {
         ) : (
           <p className="empty">Your institution has no dashboard modules enabled for this role.</p>
         )}
+        {enabled('ai') && <AiChatWidget />}
       </main>
     </RevisionContext.Provider>
   );

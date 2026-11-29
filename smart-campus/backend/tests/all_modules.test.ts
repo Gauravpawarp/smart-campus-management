@@ -1,6 +1,21 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHmac } from 'node:crypto';
+import { app } from '../src/app.js';
 import { campus, person, pass, request, success } from './fixtures.js';
+
+vi.mock('pdf-parse', () => ({
+  PDFParse: class {
+    constructor(private readonly options: { data: Uint8Array }) {}
+    async getText() {
+      return {
+        text: Buffer.from(this.options.data).includes(Buffer.from('NO_TEXT'))
+          ? ''
+          : 'Campus handbook says books may be borrowed for 14 days.',
+      };
+    }
+    async destroy() {}
+  },
+}));
 let c: Awaited<ReturnType<typeof campus>>,
   student: Awaited<ReturnType<typeof person>>,
   teacher: typeof student,
@@ -188,23 +203,23 @@ describe('Campus workflows', () => {
     expect(recovered.order.razorpayOrderId).toBe('recovered_order');
   });
   it('ranks stored pgvector chunks for a paraphrase and cites only matching campus documents', async () => {
-    vi.stubEnv('OPENAI_API_KEY', 'test-provider');
+    vi.stubEnv('GEMINI_API_KEY', 'test-provider');
     vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
       const body = JSON.parse(String(options.body));
-      if (url.endsWith('/embeddings'))
+      if (url.includes(':batchEmbedContents'))
         return Response.json({
-          data: body.input.map((s: string, index: number) => {
+          embeddings: body.requests.map((r: { content: { parts: { text: string }[] } }) => {
             const embedding = Array<number>(1536).fill(0);
-            embedding[/loan|borrow|keep a text/i.test(s) ? 0 : 1] = 1;
-            return { index, embedding };
+            embedding[/loan|borrow|keep a text|handbook/i.test(r.content.parts[0].text) ? 0 : 1] = 1;
+            return { values: embedding };
           }),
         });
-      expect(body.messages[1].content).toContain('14 days');
+      expect(body.contents[0].parts[0].text).toContain('14 days');
       return Response.json({
-        choices: [
+        candidates: [
           {
-            message: {
-              content: JSON.stringify({ answer: 'You may keep the book for 14 days.', sources: [1] }),
+            content: {
+              parts: [{ text: JSON.stringify({ answer: 'You may keep the book for 14 days.', sources: [1] }) }],
             },
           },
         ],
@@ -231,6 +246,76 @@ describe('Campus workflows', () => {
     expect(
       (await success('/ai/chat', 'POST', { message: 'Can I borrow books?' }, other.admin)).groundedIn,
     ).toEqual([]);
+  });
+  it('stores, indexes, lists and deletes one private PDF at a time', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'test-provider');
+    vi.stubEnv('SUPABASE_URL', 'https://campus.supabase.test');
+    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-storage-key');
+    vi.stubGlobal('fetch', async (url: string, options: RequestInit) => {
+    if (url.includes(':batchEmbedContents')) {
+      const body = JSON.parse(String(options.body));
+      return Response.json({
+        embeddings: body.requests.map(() => {
+          const values = Array<number>(1536).fill(0);
+          values[0] = 1;
+          return { values };
+        }),
+      });
+    }
+    if (url.includes('/storage/v1/object/')) {
+      if (options.method === 'GET')
+        return new Response(Buffer.from('%PDF-1.7 handbook'), {
+          headers: { 'Content-Type': 'application/pdf' },
+        });
+      return Response.json({ Key: 'campus-pdfs/test.pdf' });
+    }
+    throw new Error('Unexpected mocked request: ' + url);
+    });
+    const form = new FormData();
+    form.set('sourceModule', 'policy');
+    form.set('title', 'Student handbook');
+    form.set('file', new Blob(['%PDF-1.7 handbook'], { type: 'application/pdf' }), 'handbook.pdf');
+    const response = await app.request('/api/ai/documents', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + c.admin, 'x-institute-code': c.code },
+      body: form,
+    });
+    expect(response.status).toBe(201);
+    const { document } = (await response.json()) as {
+      document: { id: string; title: string; originalFileName: string; chunks: number };
+    };
+    expect(document).toMatchObject({ title: 'Student handbook', originalFileName: 'handbook.pdf', chunks: 1 });
+    const listed = await success('/ai/documents', 'GET', undefined, c.admin);
+    expect(listed.documents).toContainEqual(
+      expect.objectContaining({ documentId: document.id, originalFileName: 'handbook.pdf' }),
+    );
+    const otherCampus = await campus();
+    expect((await success('/ai/documents', 'GET', undefined, otherCampus.admin)).documents).toEqual([]);
+    expect((await success('/ai/documents/' + document.id, 'DELETE', undefined, c.admin)).deleted).toBe(true);
+    expect(
+      (await success('/ai/documents', 'GET', undefined, c.admin)).documents.some(
+        (row: { documentId?: string }) => row.documentId === document.id,
+      ),
+    ).toBe(false);
+  });
+  it('rejects PDF uploads from non-admin campus users', async () => {
+    const response = await request('/ai/documents', 'POST', {}, student.token);
+    expect(response.status).toBe(403);
+  });
+  it('rejects invalid PDFs and PDFs without extractable text', async () => {
+    async function upload(bytes: string) {
+      const form = new FormData();
+      form.set('sourceModule', 'policy');
+      form.set('title', 'Test PDF');
+      form.set('file', new Blob([bytes], { type: 'application/pdf' }), 'test.pdf');
+      return app.request('/api/ai/documents', {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + c.admin, 'x-institute-code': c.code },
+        body: form,
+      });
+    }
+    expect((await upload('not a PDF')).status).toBe(400);
+    expect((await upload('%PDF-1.7 NO_TEXT')).status).toBe(422);
   });
   it('protects the last hostel bed and book copy, including duplicate returns', async () => {
     const other = await person(c, 'student');

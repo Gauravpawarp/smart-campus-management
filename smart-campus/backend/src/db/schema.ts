@@ -303,6 +303,24 @@ export const aiEmbeddings = pgTable('ai_embeddings', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const aiDocuments = pgTable(
+  'ai_documents',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    institutionId: uuid('institution_id')
+      .notNull()
+      .references(() => institutions.id, { onDelete: 'cascade' }),
+    sourceModule: varchar('source_module', { length: 50 }).notNull(),
+    title: varchar('title', { length: 255 }).notNull(),
+    originalFileName: varchar('original_file_name', { length: 255 }).notNull(),
+    storagePath: text('storage_path').notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('ai_documents_storage_path').on(table.storagePath)],
+);
+
 // 7. Site Configuration Table (Pre-login branding, themes, hero text & landing modules)
 export const siteConfigTable = pgTable(
   'site_config',
@@ -352,4 +370,5 @@ export type HostelAllocation = typeof hostelAllocations.$inferSelect;
 export type LibraryBook = typeof libraryBooks.$inferSelect;
 export type LibraryIssue = typeof libraryIssues.$inferSelect;
 export type AiEmbedding = typeof aiEmbeddings.$inferSelect;
+export type AiDocument = typeof aiDocuments.$inferSelect;
 export type SiteConfigRecord = typeof siteConfigTable.$inferSelect;

@@ -4,12 +4,12 @@ A multi-tenant, role-based campus management platform built with React 18, TypeS
 
 ## Technology stack
 
-| Layer | Technologies |
-| --- | --- |
-| **Frontend** | React 18, TypeScript, Vite, React Router, Axios, Lucide Icons, `csv-parse` |
-| **Backend** | Node.js, Hono.js, TypeScript, Zod validation, JWT (`jsonwebtoken`), `bcryptjs` |
-| **Database** | PostgreSQL, Drizzle ORM, Drizzle Kit migrations (`0002_campus_workflows.sql`, `0003_teaching_terms.sql`) |
-| **Integrations & Testing** | Razorpay Standard Checkout, Signed RFID Webhooks, Vitest + PGlite (`@electric-sql/pglite`) |
+| Layer                            | Technologies                                                                                                               |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| **Frontend**               | React 18, TypeScript, Vite, React Router, Axios, Lucide Icons, `csv-parse`                                               |
+| **Backend**                | Node.js, Hono.js, TypeScript, Zod validation, JWT (`jsonwebtoken`), `bcryptjs`                                         |
+| **Database**               | PostgreSQL, Drizzle ORM, Drizzle Kit migrations (`0002_campus_workflows.sql`, `0003_teaching_terms.sql`)               |
+| **Integrations & Testing** | Gemini API, Supabase Storage, Razorpay Standard Checkout, Signed RFID Webhooks, Vitest + PGlite (`@electric-sql/pglite`) |
 
 ## Application structure
 
@@ -28,7 +28,7 @@ The browser opens `/landing` for the public portal, `/login` for sign-in and the
 
 A running server lists the full paths and methods at `GET /api`. Managers can reject pending registrations, teachers can correct existing roll-call marks, and settings managers can remove custom public listings. The current API has no permanent deletion operation for an approved student, class attendance record or institution.
 
-**Deferred module.** The AI assistant is reserved for a later phase. The current portal omits chat and document indexing, and the API disables the assistant by default. The current campus workflows run on PostgreSQL without pgvector.
+**AI assistant.** Signed-in users can ask questions about their institution’s indexed documents. Admins can upload one PDF at a time from the dashboard; PDFs are retained in a private Supabase Storage bucket, and extracted passages and Gemini embeddings are stored in the campus PostgreSQL database with pgvector. Answers include source passages and do not answer when the indexed documents lack evidence. Scanned or password-protected PDFs are not supported; OCR must be done before upload.
 
 ## Diagnose a browser connection problem
 
@@ -64,14 +64,18 @@ Open the Vite URL, usually [localhost on port 5173](http://localhost:5173). Choo
 
 Isolated mode runs an in-memory PostgreSQL engine with pgvector on the loopback interface. Its accounts and records last for the lifetime of the API process. The regular backend uses the PostgreSQL database identified by `DATABASE_URL`.
 
+To try the assistant locally, set `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SECRET_KEY` in the backend environment, and create the private `campus-pdfs` bucket in Supabase. Isolated mode is for temporary development: database records and vector indexes disappear when the backend stops even though the original PDFs remain in Supabase. Use persistent PostgreSQL for a live deployment.
+
 ## Run with persistent PostgreSQL
 
 1. Install PostgreSQL with pgcrypto available to that server. Back up the campus database before upgrading. The migration account needs permission to enable pgcrypto.
-2. In `backend`, copy `.env.example` to `.env` for a new installation. Set `DATABASE_URL`, `CAMPUS_SETUP_KEY`, and two distinct random secrets of at least 32 characters for `JWT_SECRET` and `REFRESH_TOKEN_SECRET`. Protect the setup key as an operator credential. Existing administrators can manage their own institutions after setup.
+2. In `backend`, copy `.env.example` to `.env` for a new installation. Set `DATABASE_URL`, `CAMPUS_SETUP_KEY`, and two distinct random secrets of at least 32 characters for `JWT_SECRET` and `REFRESH_TOKEN_SECRET`. To enable the assistant, set `CAMPUS_AI_ENABLED=true`, `GEMINI_API_KEY`, `SUPABASE_URL`, and `SUPABASE_SECRET_KEY`. Create a **private** Supabase Storage bucket named `campus-pdfs` (or set `SUPABASE_STORAGE_BUCKET` to its name). Keep the Supabase secret key and Gemini key on the backend only. Review current [Supabase plan limits](https://supabase.com/pricing) and [Gemini API usage limits](https://ai.google.dev/gemini-api/docs/rate-limits); free quotas and terms can change. Protect the setup key as an operator credential. Existing administrators can manage their own institutions after setup.
 3. From `backend`, run `npm run db:migrate`, then `npm run dev`. For a production build, run `npm run build` and `npm start`.
 4. From `frontend`, run `npm run dev` or build with `npm run build`. Serve the production bundle with SPA routing and forward `/api` to the backend. For separate origins, set `VITE_API_URL` at frontend build time and list the browser origins in the backend’s `CORS_ORIGINS`.
 
 Legacy upgrades preserve document text. The migrations associate identifiable legacy records with their institution and reconcile room and book counters. Ambiguous tenant ownership, duplicate active records or impossible stock counts require reconciliation before migration can finish. Existing users sign in again to receive the new audience-scoped tokens.
+
+The assistant accepts one PDF per upload, up to 10 MB and 120,000 characters of extractable text. The original PDF is stored in Supabase; extracted passages and vectors are stored in PostgreSQL. The backend sends extracted passages and questions to the Gemini API. Migration to Gemini clears vectors created by the previous embedding provider; admins can reindex preserved text from the **AI documents** dashboard tab.
 
 ## Campus operations
 
@@ -100,6 +104,6 @@ A reader sends a JSON body containing `studentCardId` and an ISO 8601 `timestamp
 
 ## Verification
 
-- **Automated Backend Suite (`npm test` in `smart-campus/backend`):** 30 tests passing across 6 Vitest files (`tests/all_modules.test.ts`, `tests/multi_tenancy.test.ts`, `tests/auth.test.ts`, `src/tests/auth.test.ts`, `src/tests/attendance.test.ts`, `src/tests/fees.test.ts`) running real Drizzle migrations against isolated PostgreSQL (PGlite) instances. External Razorpay and OpenAI calls are mocked in tests.
+- **Automated Backend Suite (`npm test` in `smart-campus/backend`):** Vitest tests across 6 files (`tests/all_modules.test.ts`, `tests/multi_tenancy.test.ts`, `tests/auth.test.ts`, `src/tests/auth.test.ts`, `src/tests/attendance.test.ts`, `src/tests/fees.test.ts`) run real Drizzle migrations against isolated PostgreSQL (PGlite) instances. External Razorpay and Gemini calls are mocked in tests.
 - **Production Builds (`npm run build`):** Both `smart-campus/backend` (`tsc`) and `smart-campus/frontend` (`tsc && vite build`) compile cleanly.
 - **Browser Walkthrough:** Verified in Chrome across all six role dashboards (`Admin`, `HOD`, `Teacher`, `Faculty`, `Student`, `Staff`) and `/admin` institution settings with zero console errors, covering institution setup, student registration/approval/rejection, CSV import, class scheduling, roll-call and corrections, invoices, room allocation, library circulation, and branding. Live Razorpay payment capture and physical RFID hardware require separate integration checks.

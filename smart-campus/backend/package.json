@@ -5,10 +5,11 @@
   "main": "src/index.ts",
   "type": "module",
   "scripts": {
+    "predev": "npm run db:migrate",
     "dev": "tsx watch src/index.ts",
     "build": "tsc",
     "start": "node dist/src/index.js",
-    "dev:isolated": "cross-env NODE_ENV=development CAMPUS_ISOLATED=1 tsx src/index.ts",
+    "dev:isolated": "cross-env NODE_ENV=development CAMPUS_ISOLATED=1 CAMPUS_AI_ENABLED=true tsx src/index.ts",
     "db:generate": "tsx src/db/generate.ts",
     "db:migrate": "tsx src/db/run_migrations.ts",
     "db:push": "cross-env DB_MODE=push tsx src/db/run_migrations.ts",
@@ -18,11 +19,13 @@
   },
   "dependencies": {
     "@hono/node-server": "^1.13.8",
+    "@supabase/supabase-js": "^2.119.2",
     "bcryptjs": "^3.0.2",
     "dotenv": "^16.4.7",
     "drizzle-orm": "^0.38.4",
     "hono": "^4.7.2",
     "jsonwebtoken": "^9.0.2",
+    "pdf-parse": "^2.4.5",
     "pg": "^8.13.1",
     "zod": "^3.24.1"
   },

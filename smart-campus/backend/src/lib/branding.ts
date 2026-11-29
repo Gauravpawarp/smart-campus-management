@@ -35,13 +35,18 @@ export const defaultSiteConfig = {
 export type SiteConfig = typeof defaultSiteConfig;
 export function migratedModules(saved: LandingModule[]): LandingModule[] {
   const legacy = saved.find((m) => m.id === 'campus');
-  if (!legacy && !saved.some((m) => m.id === 'security')) return saved;
   const known = saved.filter((m) => m.id !== 'campus' && m.id !== 'security');
-  for (const module of modules.filter((m) => ['hostel', 'library', 'analytics'].includes(m.id))) {
+  const legacyModules = legacy || saved.some((m) => m.id === 'security');
+  for (const module of modules.filter(
+    (m) => (legacyModules && ['hostel', 'library', 'analytics'].includes(m.id)) || m.id === 'ai',
+  )) {
     if (!known.some((m) => m.id === module.id))
       known.push({
         ...module,
-        enabled: module.id === 'analytics' || Boolean(legacy && legacy.enabled !== false),
+        enabled:
+          module.id === 'analytics' ||
+          module.id === 'ai' ||
+          Boolean(legacy && legacy.enabled !== false),
       });
   }
   return known;

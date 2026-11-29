@@ -4,6 +4,7 @@ import { apiClient, campusCode, switchCampus, errorMessage } from '../api/client
 import { useSiteConfig, defaultSiteConfig, type SiteConfig } from '../context/SiteConfigContext';
 import { useAuth } from '../context/AuthContext';
 import { CampusChooser } from './LoginPage';
+import { Documents } from '../components/workspace/Management';
 import { Field, Panel, TaskForm, val } from '../components/workspace/Controls';
 
 function BrandingFields({ config }: { config: SiteConfig }) {
@@ -133,6 +134,7 @@ function Setup() {
 
 function Settings({ passcode, onPasscode }: { passcode: string; onPasscode: (v: string) => void }) {
   const { siteConfig, save } = useSiteConfig();
+  const { user } = useAuth();
   const [modules, setModules] = useState(siteConfig.modules);
   const [newTitle, setTitle] = useState('');
   const policy = siteConfig.academicPolicy;
@@ -166,7 +168,6 @@ function Settings({ passcode, onPasscode }: { passcode: string; onPasscode: (v: 
         >
           <div className="full-width">
             {modules.map((m, i) => {
-              if (m.id === 'ai') return null;
               function change(fields: Partial<typeof m>) {
                 setModules((rows) => rows.map((row, n) => (i === n ? { ...row, ...fields } : row)));
               }
@@ -312,6 +313,7 @@ function Settings({ passcode, onPasscode }: { passcode: string; onPasscode: (v: 
           />
         </TaskForm>
       </Panel>
+      {user?.role === 'admin' && siteConfig.modules.some((m) => m.id === 'ai' && m.enabled) && <Documents />}
     </>
   );
 }

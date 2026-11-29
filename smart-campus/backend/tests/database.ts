@@ -5,7 +5,7 @@ process.env.JWT_SECRET = randomBytes(40).toString('hex');
 process.env.REFRESH_TOKEN_SECRET = randomBytes(40).toString('hex');
 process.env.CAMPUS_SETUP_KEY = randomBytes(32).toString('hex');
 process.env.CAMPUS_AI_ENABLED = 'true';
-delete process.env.OPENAI_API_KEY;
+delete process.env.GEMINI_API_KEY;
 delete process.env.RAZORPAY_KEY_ID;
 delete process.env.RAZORPAY_KEY_SECRET;
 
